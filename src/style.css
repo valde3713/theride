@@ -202,8 +202,7 @@ kbd {
   gap: 5px;
 }
 
-.d-pad button,
-#ride-button {
+.d-pad button {
   border: 1px solid rgb(255 255 255 / 70%);
   background: rgb(255 255 255 / 78%);
   color: #28536b;
@@ -237,28 +236,6 @@ kbd {
   grid-row: 2;
 }
 
-#ride-button {
-  position: fixed;
-  z-index: 3;
-  bottom: 24px;
-  left: 28px;
-  padding: 12px 16px;
-  border-radius: 13px;
-  background: #fff3cc;
-  color: #b27811;
-  font-size: 12px;
-  font-weight: 800;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms ease, transform 160ms ease;
-}
-
-#ride-button.ready {
-  transform: translateY(-2px);
-  opacity: 1;
-  pointer-events: auto;
-}
-
 #menu-screen {
   position: fixed;
   z-index: 4;
@@ -268,9 +245,8 @@ kbd {
   place-items: center;
   padding: 28px;
   background:
-    radial-gradient(ellipse at 50% 0%, rgb(206 239 255 / 45%), transparent 58%),
-    rgb(19 47 64 / 42%);
-  backdrop-filter: blur(7px);
+    radial-gradient(ellipse at 75% 12%, rgb(255 255 255 / 56%), transparent 38%),
+    linear-gradient(145deg, #cceafb, #edf8fc 52%, #d2eee7);
 }
 
 #menu-screen.hidden {
@@ -301,6 +277,131 @@ kbd {
   margin-top: 6px;
   color: #5e7d8e;
   font-size: 14px;
+}
+
+.auth-panel {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: 30px;
+  align-items: center;
+  margin-top: 27px;
+  padding: 24px;
+  border: 1px solid #dceaf0;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.auth-panel.hidden,
+#track-select-panel.hidden {
+  display: none;
+}
+
+.auth-heading h3 {
+  margin-top: 5px;
+  color: #20475e;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 27px;
+  letter-spacing: -0.05em;
+}
+
+.auth-heading p {
+  max-width: 280px;
+  margin-top: 8px;
+  color: #6b8795;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+#auth-form {
+  display: grid;
+  gap: 8px;
+}
+
+#auth-form label {
+  margin-top: 5px;
+  color: #456b80;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+#auth-form input {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #d6e5ec;
+  border-radius: 10px;
+  outline: none;
+  background: #fbfdfe;
+  color: #21475e;
+}
+
+#auth-form input:focus {
+  border-color: #51b7a5;
+  box-shadow: 0 0 0 3px rgb(81 183 165 / 14%);
+}
+
+#auth-form button {
+  min-height: 41px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+#auth-submit {
+  margin-top: 7px;
+  background: #1d9e86;
+  color: #fff;
+}
+
+#auth-submit:hover:not(:disabled) {
+  background: #178a75;
+}
+
+#auth-toggle {
+  background: #edf6fa;
+  color: #456b80;
+}
+
+#auth-form button:disabled,
+#auth-form input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+#auth-message {
+  min-height: 20px;
+  color: #a64c38;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.account-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f0f8fb;
+  color: #5e7d8e;
+  font-size: 11px;
+}
+
+.account-row strong {
+  color: #31596e;
+}
+
+#sign-out {
+  padding: 7px 10px;
+  border: 1px solid #d6e5ec;
+  border-radius: 8px;
+  background: #fff;
+  color: #456b80;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .track-heading {
@@ -564,16 +665,6 @@ kbd {
     font-size: 18px;
   }
 
-  #ride-button {
-    right: 20px;
-    bottom: 35px;
-    left: auto;
-    width: 132px;
-    padding: 16px 10px;
-    border-radius: 18px;
-    font-size: 11px;
-  }
-
   #menu-screen {
     place-items: start center;
     padding: 14px;
@@ -582,6 +673,22 @@ kbd {
   .menu-panel {
     padding: 22px 18px;
     border-radius: 21px;
+  }
+
+  .auth-panel {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    margin-top: 17px;
+    padding: 16px;
+  }
+
+  .auth-heading h3 {
+    font-size: 22px;
+  }
+
+  .auth-heading p {
+    margin-top: 4px;
+    font-size: 11px;
   }
 
   .menu-heading p {
@@ -641,9 +748,4 @@ kbd {
     grid-template-rows: repeat(2, 42px);
   }
 
-  #ride-button {
-    right: 14px;
-    bottom: 31px;
-    width: 120px;
-  }
 }

@@ -1,5 +1,12 @@
 import * as THREE from "three";
+import { createClient } from "@supabase/supabase-js";
 import "./style.css";
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabasePublishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const supabase = supabaseUrl && supabasePublishableKey
+  ? createClient(supabaseUrl, supabasePublishableKey)
+  : null;
 
 const TRACKS = [
   {
@@ -19,6 +26,7 @@ const TRACKS = [
     drop: 8,
     rolling: 0.45,
     steering: 1.5,
+    steeringAssist: 0.7,
     acceleration: 0.65,
     braking: 8,
   },
@@ -39,6 +47,7 @@ const TRACKS = [
     drop: 10.5,
     rolling: 0.9,
     steering: 1.35,
+    steeringAssist: 0.32,
     acceleration: 0.8,
     braking: 8.4,
   },
@@ -59,6 +68,7 @@ const TRACKS = [
     drop: 13,
     rolling: 1.5,
     steering: 1.1,
+    steeringAssist: 0.14,
     acceleration: 1,
     braking: 8.8,
   },
@@ -223,41 +233,55 @@ sled.add(handle);
 sled.position.set(courseCenter(-10), surfaceHeight(courseCenter(-10), -10) + 0.03, -10);
 scene.add(sled);
 
-function makePerson() {
-  const person = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.31, 0.62, 4, 8), mat.coat);
-  body.position.y = 0.78;
-  body.castShadow = true;
-  person.add(body);
+function makeRider() {
+  const rider = new THREE.Group();
+  const pantsMaterial = new THREE.MeshStandardMaterial({ color: "#38566a", roughness: 0.78 });
+  const skinMaterial = new THREE.MeshStandardMaterial({ color: "#efc49e", roughness: 0.65 });
 
-  const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.25, 16, 12),
-    new THREE.MeshStandardMaterial({ color: "#efc49e", roughness: 0.65 }),
-  );
-  head.position.y = 1.38;
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.43, 4, 8), mat.coat);
+  torso.position.set(0, 0.83, 0.12);
+  torso.rotation.x = -0.22;
+  torso.castShadow = true;
+  rider.add(torso);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), skinMaterial);
+  head.position.set(0, 1.31, -0.06);
   head.castShadow = true;
-  person.add(head);
+  rider.add(head);
 
   const hat = new THREE.Mesh(
-    new THREE.SphereGeometry(0.26, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.SphereGeometry(0.25, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
     new THREE.MeshStandardMaterial({ color: "#ffd166", roughness: 0.6 }),
   );
-  hat.position.y = 1.55;
-  hat.castShadow = true;
-  person.add(hat);
+  hat.position.set(0, 1.46, -0.06);
+  rider.add(hat);
 
-  const scarf = new THREE.Mesh(
-    new THREE.BoxGeometry(0.5, 0.13, 0.48),
-    new THREE.MeshStandardMaterial({ color: "#fff1d2", roughness: 0.7 }),
-  );
-  scarf.position.y = 1.1;
-  person.add(scarf);
-  return person;
+  for (const x of [-0.16, 0.16]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.39, 3, 7), pantsMaterial);
+    leg.rotation.x = -Math.PI / 2;
+    leg.position.set(x, 0.39, -0.36);
+    leg.castShadow = true;
+    rider.add(leg);
+
+    const boot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.16, 0.38),
+      new THREE.MeshStandardMaterial({ color: "#263e4d", roughness: 0.82 }),
+    );
+    boot.position.set(x, 0.22, -0.7);
+    boot.castShadow = true;
+    rider.add(boot);
+
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.42, 3, 7), mat.coat);
+    arm.rotation.z = x < 0 ? -0.48 : 0.48;
+    arm.rotation.x = -0.8;
+    arm.position.set(x * 1.75, 0.78, -0.2);
+    arm.castShadow = true;
+    rider.add(arm);
+  }
+  return rider;
 }
 
-const player = makePerson();
-player.position.set(-4.5, surfaceHeight(-4.5, -8), -8);
-scene.add(player);
+sled.add(makeRider());
 
 function makePine(x, z, size = 1) {
   const tree = new THREE.Group();
@@ -416,12 +440,11 @@ for (let i = 0; i < 13; i += 1) {
 
 const keys = new Set();
 const state = {
-  riding: false,
   started: false,
   won: false,
   score: 0,
-  x: -4.5,
-  z: -8,
+  x: courseCenter(-10),
+  z: -10,
   speed: 0,
   steering: 0,
   messageTimer: 0,
@@ -437,9 +460,20 @@ const scoreTotalElement = document.querySelector("#score-total");
 const finalScoreTotalElement = document.querySelector("#final-score-total");
 const modeElement = document.querySelector("#mode");
 const progressElement = document.querySelector("#progress");
-const rideButton = document.querySelector("#ride-button");
 const winScreen = document.querySelector("#win-screen");
 const menuScreen = document.querySelector("#menu-screen");
+const authPanel = document.querySelector("#auth-panel");
+const trackSelectPanel = document.querySelector("#track-select-panel");
+const authForm = document.querySelector("#auth-form");
+const authEmail = document.querySelector("#auth-email");
+const authPassword = document.querySelector("#auth-password");
+const authMessage = document.querySelector("#auth-message");
+const authTitle = document.querySelector("#auth-title");
+const authSubmit = document.querySelector("#auth-submit");
+const authToggle = document.querySelector("#auth-toggle");
+let authUser = null;
+let authMode = "login";
+
 document.querySelector("#selected-track-name").textContent = activeTrack.name;
 scoreTotalElement.textContent = String(activeTrack.snowflakes);
 finalScoreTotalElement.textContent = String(activeTrack.snowflakes);
@@ -454,62 +488,107 @@ document.querySelectorAll(".track-card").forEach((card) => {
   });
 });
 
-document.querySelector("#start-game").addEventListener("click", () => {
-  state.started = true;
-  menuScreen.classList.add("hidden");
-  setMessage(`${activeTrack.name} · Gå hen til kælkens, og tryk E.`);
+function updateAuthPanel(user) {
+  authUser = user;
+  const signedIn = Boolean(user);
+  authPanel.classList.toggle("hidden", signedIn);
+  trackSelectPanel.classList.toggle("hidden", !signedIn);
+  if (user) {
+    document.querySelector("#account-email").textContent = user.email ?? "";
+  } else {
+    state.started = false;
+    state.won = false;
+    winScreen.classList.add("hidden");
+    menuScreen.classList.remove("hidden");
+  }
+}
+
+if (supabase) {
+  supabase.auth.getSession().then(({ data, error }) => {
+    if (error) authMessage.textContent = `Kunne ikke hente login: ${error.message}`;
+    updateAuthPanel(data.session?.user ?? null);
+  }).catch((error) => {
+    authMessage.textContent = `Kunne ikke hente login: ${error instanceof Error ? error.message : "Prøv igen."}`;
+  });
+  supabase.auth.onAuthStateChange((_event, session) => {
+    updateAuthPanel(session?.user ?? null);
+  });
+} else {
+  authMessage.textContent = "Supabase er ikke konfigureret. Tilføj projektets public key for at logge ind.";
+  authEmail.disabled = true;
+  authPassword.disabled = true;
+  authSubmit.disabled = true;
+  authToggle.disabled = true;
+}
+
+authToggle.addEventListener("click", () => {
+  authMode = authMode === "login" ? "signup" : "login";
+  const creatingAccount = authMode === "signup";
+  authTitle.textContent = creatingAccount ? "Opret konto" : "Log ind";
+  authSubmit.textContent = creatingAccount ? "Opret konto" : "Log ind";
+  authToggle.textContent = creatingAccount ? "Jeg har allerede en konto" : "Opret en konto";
+  authPassword.autocomplete = creatingAccount ? "new-password" : "current-password";
+  authMessage.textContent = "";
 });
 
-function showMainMenu() {
-  restartGame();
-  state.started = false;
-  menuScreen.classList.remove("hidden");
-}
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!supabase) return;
+
+  authSubmit.disabled = true;
+  authMessage.textContent = authMode === "signup" ? "Opretter konto…" : "Logger ind…";
+  try {
+    const email = authEmail.value.trim();
+    const password = authPassword.value;
+    const result = authMode === "signup"
+      ? await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
+        },
+      })
+      : await supabase.auth.signInWithPassword({ email, password });
+
+    if (result.error) {
+      authMessage.textContent = result.error.message;
+    } else if (authMode === "signup" && !result.data.session) {
+      authMessage.textContent = "Konto oprettet. Tjek din e-mail for at bekræfte adressen.";
+    } else {
+      authMessage.textContent = "Du er logget ind.";
+    }
+  } catch (error) {
+    authMessage.textContent = `Login fejlede: ${error instanceof Error ? error.message : "Prøv igen."}`;
+  } finally {
+    authSubmit.disabled = false;
+  }
+});
+
+document.querySelector("#sign-out").addEventListener("click", async () => {
+  if (!supabase) return;
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) authMessage.textContent = `Kunne ikke logge ud: ${error.message}`;
+  } catch (error) {
+    authMessage.textContent = `Kunne ikke logge ud: ${error instanceof Error ? error.message : "Prøv igen."}`;
+  }
+});
 
 function setMessage(text, seconds = 2.4) {
   messageElement.textContent = text;
   state.messageTimer = seconds;
 }
 
-function canBoard() {
-  return !state.riding && Math.hypot(state.x - sled.position.x, state.z - sled.position.z) < 2.2;
-}
-
-function toggleRide() {
-  if (!state.started || state.won) return;
-  if (state.riding) {
-    state.riding = false;
-    state.x = sled.position.x;
-    state.z = sled.position.z + 1.1;
-    player.visible = true;
-    modeElement.textContent = "TIL FODS";
-    rideButton.textContent = "Sæt dig på kælk · E";
-    rideButton.classList.remove("ready");
-    setMessage("Du steg af kælkens. Gå hen til den for at køre videre.");
-  } else if (canBoard()) {
-    state.riding = true;
-    state.speed = 0;
-    player.visible = false;
-    rideButton.textContent = "Stå af kælk · E";
-    rideButton.classList.add("ready");
-    setMessage("Så er det af sted! Styr med A og D.");
-  } else {
-    setMessage("Gå tættere på kælkens for at hoppe på.");
-  }
-}
-
 function restartGame() {
-  state.riding = false;
   state.started = true;
   state.won = false;
   state.score = 0;
   state.speed = 0;
   state.steering = 0;
-  state.x = -4.5;
-  state.z = -8;
-  player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
-  player.visible = true;
-  sled.position.set(courseCenter(-10), surfaceHeight(courseCenter(-10), -10) + 0.03, -10);
+  state.x = courseCenter(-10);
+  state.z = -10;
+  keys.clear();
+  sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   sled.rotation.set(0, 0, 0);
   snowflakes.forEach((flake) => {
     flake.collected = false;
@@ -517,19 +596,24 @@ function restartGame() {
   });
   scoreElement.textContent = "0";
   progressElement.style.width = "0%";
-  modeElement.textContent = "TIL FODS";
-  rideButton.textContent = "Sæt dig på kælk · E";
-  rideButton.classList.remove("ready");
+  modeElement.textContent = "PÅ KÆLKEN · 0 km/t";
   winScreen.classList.add("hidden");
   menuScreen.classList.add("hidden");
-  setMessage("Gå hen til kælkens, og tryk E for at kælke.");
+  setMessage(`${activeTrack.name} · Styr med A og D. W giver fart, S bremser.`);
+}
+
+function showMainMenu() {
+  state.started = false;
+  state.won = false;
+  keys.clear();
+  winScreen.classList.add("hidden");
+  menuScreen.classList.remove("hidden");
 }
 
 window.addEventListener("keydown", (event) => {
-  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
     event.preventDefault();
   }
-  if (event.code === "KeyE" && !event.repeat) toggleRide();
   keys.add(event.code);
 });
 window.addEventListener("keyup", (event) => keys.delete(event.code));
@@ -546,8 +630,10 @@ document.querySelectorAll("[data-key]").forEach((button) => {
   button.addEventListener("pointercancel", () => keys.delete(code));
   button.addEventListener("lostpointercapture", () => keys.delete(code));
 });
-rideButton.addEventListener("click", toggleRide);
 document.querySelector("#restart").addEventListener("click", restartGame);
+document.querySelector("#start-game").addEventListener("click", () => {
+  if (authUser) restartGame();
+});
 document.querySelector("#menu-from-win").addEventListener("click", showMainMenu);
 document.querySelector("#main-menu-button").addEventListener("click", showMainMenu);
 
@@ -561,42 +647,6 @@ function collectSnowflakes() {
       scoreElement.textContent = String(state.score);
       setMessage("Snefnug samlet! Pas på træerne foran dig.");
     }
-  }
-}
-
-function updateWalking(delta) {
-  const forward = keys.has("KeyW") || keys.has("ArrowUp");
-  const backward = keys.has("KeyS") || keys.has("ArrowDown");
-  const left = keys.has("KeyA") || keys.has("ArrowLeft");
-  const right = keys.has("KeyD") || keys.has("ArrowRight");
-  const direction = new THREE.Vector3(
-    Number(right) - Number(left),
-    0,
-    Number(backward) - Number(forward),
-  );
-
-  if (direction.lengthSq() > 0) {
-    direction.normalize();
-    const nextX = clamp(state.x + direction.x * 4.3 * delta, -70, 70);
-    const nextZ = clamp(state.z + direction.z * 4.3 * delta, COURSE_END_Z + 5, 12);
-    const nearSled = Math.hypot(nextX - sled.position.x, nextZ - sled.position.z) < 1.05;
-    if (!nearSled) {
-      state.x = nextX;
-      state.z = nextZ;
-    }
-    player.rotation.y = Math.atan2(direction.x, direction.z);
-  }
-
-  player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
-  player.position.y += Math.sin(elapsed * 8) * (direction.lengthSq() > 0 ? 0.045 : 0);
-  collectSnowflakes();
-
-  if (canBoard()) {
-    messageElement.textContent = "Tryk E eller brug knappen for at hoppe på kælkens.";
-    rideButton.textContent = "Sæt dig på kælk · E";
-    rideButton.classList.add("ready");
-  } else {
-    rideButton.classList.remove("ready");
   }
 }
 
@@ -621,20 +671,23 @@ function updateRiding(delta) {
   else state.speed = Math.max(0, state.speed - 0.08 * delta);
 
   const steeringInput = Number(right) - Number(left);
-  state.steering = THREE.MathUtils.damp(state.steering, steeringInput, 5, delta);
+  state.steering = THREE.MathUtils.damp(state.steering, steeringInput, 7, delta);
   const previousCenter = courseCenter(state.z);
   state.z -= state.speed * delta;
   const nextCenter = courseCenter(state.z);
   state.x += nextCenter - previousCenter;
-  state.x += state.steering * (1.8 + state.speed * 0.13) * activeTrack.steering * delta;
+  state.x += state.steering * (1.55 + state.speed * 0.11) * activeTrack.steering * delta;
   if (steeringInput === 0) {
-    state.x += (nextCenter - state.x) * delta * 0.12;
+    state.x += (nextCenter - state.x) * Math.min(1, activeTrack.steeringAssist * delta);
   }
   const laneLimit = activeTrack.laneHalfWidth + 5;
   state.x = clamp(state.x, nextCenter - laneLimit, nextCenter + laneLimit);
   sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   const courseTurn = courseCenter(state.z - 2) - courseCenter(state.z);
+  const slopeHeight = surfaceHeight(state.x, state.z + 1)
+    - surfaceHeight(state.x, state.z - 1);
   sled.rotation.y = -Math.atan2(courseTurn, 2) - state.steering * 0.1;
+  sled.rotation.x = clamp(-Math.atan2(slopeHeight, 2), -0.32, 0.32);
   sled.rotation.z = -state.steering * Math.min(state.speed * 0.006, 0.14);
 
   for (const obstacle of obstacles) {
@@ -653,11 +706,8 @@ function updateRiding(delta) {
 
   sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   collectSnowflakes();
-  player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
   modeElement.textContent = `PÅ KÆLKEN · ${Math.round(state.speed * 3.6)} km/t`;
   progressElement.style.width = `${Math.round(clamp((-state.z - 10) / (Math.abs(COURSE_END_Z) - 10), 0, 1) * 100)}%`;
-  rideButton.textContent = "Stå af kælk · E";
-  rideButton.classList.add("ready");
 
   if (state.z < COURSE_END_Z + 3) {
     state.won = true;
@@ -673,8 +723,8 @@ function updateCamera(delta) {
   cameraTarget.set(state.x + forwardCurve * 0.35, height + 0.9, state.z - 4.2);
   cameraPosition.set(
     state.x + backCurve * 0.55 + 3.2,
-    height + (state.riding ? 7.2 : 8.5),
-    state.z + (state.riding ? 13 : 15),
+    height + 7.2,
+    state.z + 13,
   );
   camera.position.lerp(cameraPosition, 1 - Math.exp(-3.3 * delta));
   camera.lookAt(cameraTarget);
@@ -685,11 +735,7 @@ function animate() {
   elapsed += delta;
   if (state.started && !state.won) {
     if (state.messageTimer > 0) state.messageTimer -= delta;
-    if (state.riding) updateRiding(delta);
-    else updateWalking(delta);
-    if (!state.riding && state.messageTimer <= 0 && !canBoard()) {
-      messageElement.textContent = "Gå hen til kælkens, og tryk E for at kælke.";
-    }
+    updateRiding(delta);
   }
 
   snowflakes.forEach((flake) => {
