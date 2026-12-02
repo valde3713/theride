@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="da">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#b7dff5" />
+    <title>The Ride — et lille vintereventyr</title>
+    <script type="module" crossorigin src="/theride/assets/index-BwDXkNun.js"></script>
+    <link rel="stylesheet" crossorigin href="/theride/assets/index-BYLKWx43.css">
+  </head>
+  <body>
+    <main id="game">
+      <div id="hud" aria-live="polite">
+        <div class="brand">
+          <span class="eyebrow">ET LILLE VINTEREVENTYR</span>
+          <h1>The Ride</h1>
+        </div>
+        <div class="score-card">
+          <span class="eyebrow">SNEFNUG</span>
+          <strong><span id="score">0</span><span class="score-total"> / 15</span></strong>
+        </div>
+        <p id="message">Gå hen til kælkens, og tryk E for at kælke.</p>
+        <div class="progress-track" aria-label="Fremskridt ned ad bakken">
+          <span id="progress"></span>
+        </div>
+        <span id="mode">TIL FODS</span>
+      </div>
+
+      <div id="controls-help">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gå / styr</span>
+        <span><kbd>E</kbd> hop på eller af</span>
+        <span><kbd>W</kbd> fart <kbd>S</kbd> brems</span>
+      </div>
+
+      <div id="touch-controls" aria-label="Bevægelse">
+        <div class="d-pad">
+          <button type="button" data-key="KeyW" aria-label="Frem">▲</button>
+          <button type="button" data-key="KeyA" aria-label="Venstre">◀</button>
+          <button type="button" data-key="KeyS" aria-label="Tilbage eller brems">▼</button>
+          <button type="button" data-key="KeyD" aria-label="Højre">▶</button>
+        </div>
+      </div>
+      <button id="ride-button" type="button">Sæt dig på kælk · E</button>
+
+      <div id="win-screen" class="hidden">
+        <div class="win-card">
+          <span class="eyebrow">SIKKE EN TUR!</span>
+          <h2>Du kom hele vejen ned.</h2>
+          <p>Du samlede <strong id="final-score">0</strong> af 15 snefnug.</p>
+          <button id="restart" type="button">Kør en tur mere</button>
+        </div>
+      </div>
+      <div id="loading">Finder kælk og vanter frem…</div>
+    </main>
+  </body>
+</html>
