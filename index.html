@@ -22,20 +22,20 @@
           <span id="progress"></span>
         </div>
         <span id="mode">KÆLKEN KLAR</span>
-        <button id="main-menu-button" type="button">BANER</button>
+        <button id="main-menu-button" type="button">PAUSE</button>
       </div>
 
       <div id="controls-help">
-        <span><kbd>A</kbd><kbd>D</kbd> styr</span>
-        <span><kbd>W</kbd> fart <kbd>S</kbd> brems</span>
+        <span><kbd id="hud-steer-left">A</kbd><kbd id="hud-steer-right">D</kbd> styr</span>
+        <span><kbd id="hud-push-key">W</kbd> fart <kbd id="hud-brake-key">S</kbd> brems</span>
       </div>
 
       <div id="touch-controls" aria-label="Styring">
         <div class="d-pad">
-          <button type="button" data-key="KeyW" aria-label="Fart">▲</button>
-          <button type="button" data-key="KeyA" aria-label="Venstre">◀</button>
-          <button type="button" data-key="KeyS" aria-label="Brems">▼</button>
-          <button type="button" data-key="KeyD" aria-label="Højre">▶</button>
+          <button type="button" data-key="TouchUp" aria-label="Fart">▲</button>
+          <button type="button" data-key="TouchLeft" aria-label="Venstre">◀</button>
+          <button type="button" data-key="TouchDown" aria-label="Brems">▼</button>
+          <button type="button" data-key="TouchRight" aria-label="Højre">▶</button>
         </div>
       </div>
 
@@ -55,6 +55,10 @@
             </div>
 
             <form id="auth-form">
+              <div id="auth-username-group" class="hidden">
+                <label for="auth-username">Brugernavn</label>
+                <input id="auth-username" name="username" type="text" autocomplete="nickname" minlength="3" maxlength="24" />
+              </div>
               <label for="auth-email">E-mail</label>
               <input id="auth-email" name="email" type="email" autocomplete="email" required />
               <label for="auth-password">Adgangskode</label>
@@ -67,8 +71,11 @@
 
           <section id="track-select-panel" class="hidden">
             <div class="account-row">
-              <span>Logget ind som <strong id="account-email"></strong></span>
-              <button id="sign-out" type="button">Log ud</button>
+              <span>Logget ind som <strong id="account-name"></strong><br /><span id="account-email"></span></span>
+              <div class="account-actions">
+                <button id="open-settings" type="button">Indstillinger</button>
+                <button id="sign-out" type="button">Log ud</button>
+              </div>
             </div>
             <div class="track-heading">
               <div>
@@ -98,10 +105,56 @@
               </button>
             </div>
             <div class="menu-footer">
-              <p><kbd>A</kbd><kbd>D</kbd> styr
-                <span>·</span> <kbd>W</kbd> fart <kbd>S</kbd> brems</p>
+              <p><kbd id="menu-steer-left">A</kbd><kbd id="menu-steer-right">D</kbd> styr
+                <span>·</span> <kbd id="menu-push-key">W</kbd> fart <kbd id="menu-brake-key">S</kbd> brems</p>
+              <button id="resume-game" class="hidden" type="button">Fortsæt turen</button>
               <button id="start-game" type="button">Start turen <span>→</span></button>
             </div>
+          </section>
+
+          <section id="settings-panel" class="settings-panel hidden" aria-labelledby="settings-title">
+            <div class="settings-heading">
+              <div>
+                <span class="eyebrow">GØR TUREN TIL DIN EGEN</span>
+                <h3 id="settings-title">Indstillinger</h3>
+              </div>
+              <button id="settings-back" type="button">Tilbage</button>
+            </div>
+
+            <div class="setting-row">
+              <label for="volume-slider">Lydeffekter</label>
+              <div class="setting-control">
+                <input id="volume-slider" type="range" min="0" max="100" step="1" />
+                <output id="volume-value" for="volume-slider">65%</output>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <label for="graphics-quality">Grafikkvalitet</label>
+              <select id="graphics-quality">
+                <option value="low">Lav</option>
+                <option value="medium">Mellem</option>
+                <option value="high">Høj</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <label for="control-layout">Tastaturstyring</label>
+              <select id="control-layout">
+                <option value="wasd">WASD</option>
+                <option value="arrows">Piletaster</option>
+              </select>
+            </div>
+
+            <form id="username-form" class="username-form">
+              <label for="display-name-input">Brugernavn</label>
+              <p>Vises i spillet og kan ændres senere.</p>
+              <div class="setting-control">
+                <input id="display-name-input" name="username" type="text" autocomplete="nickname" minlength="3" maxlength="24" required />
+                <button type="submit">Gem</button>
+              </div>
+              <p id="username-message" role="status" aria-live="polite"></p>
+            </form>
           </div>
         </div>
       </section>

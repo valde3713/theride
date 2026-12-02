@@ -8,6 +8,36 @@ const supabase = supabaseUrl && supabasePublishableKey
   ? createClient(supabaseUrl, supabasePublishableKey)
   : null;
 
+const SETTINGS_STORAGE_KEY = "the-ride-settings";
+const QUALITY_PRESETS = {
+  low: { pixelRatio: 1, shadows: false, shadowMapSize: 512 },
+  medium: { pixelRatio: 1.5, shadows: true, shadowMapSize: 1024 },
+  high: { pixelRatio: 2, shadows: true, shadowMapSize: 2048 },
+};
+
+function loadGameSettings() {
+  const defaults = { volume: 65, graphics: "medium", controls: "wasd" };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null");
+    if (!saved || typeof saved !== "object") return defaults;
+    return {
+      volume: Number.isFinite(saved.volume) ? THREE.MathUtils.clamp(saved.volume, 0, 100) : defaults.volume,
+      graphics: Object.hasOwn(QUALITY_PRESETS, saved.graphics) ? saved.graphics : defaults.graphics,
+      controls: saved.controls === "arrows" ? "arrows" : defaults.controls,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+const gameSettings = loadGameSettings();
+let audioContext = null;
+let masterGain = null;
+
+function saveGameSettings() {
+  localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(gameSettings));
+}
+
 const TRACKS = [
   {
     id: "bakke",
@@ -82,9 +112,8 @@ scene.fog = new THREE.Fog("#c9e8f7", 65, activeTrack.length + 45);
 
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 320);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[gameSettings.graphics].pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -102,6 +131,22 @@ sun.shadow.camera.top = 60;
 sun.shadow.camera.bottom = -205;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
+
+function applyGraphicsSettings() {
+  const quality = QUALITY_PRESETS[gameSettings.graphics];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality.pixelRatio));
+  renderer.shadowMap.enabled = quality.shadows;
+  sun.castShadow = quality.shadows;
+  sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
+  if (sun.shadow.map) {
+    sun.shadow.map.dispose();
+    sun.shadow.map = null;
+  }
+  sun.shadow.needsUpdate = true;
+  renderer.setSize(innerWidth, innerHeight);
+}
+
+applyGraphicsSettings();
 
 const mat = {
   snow: new THREE.MeshStandardMaterial({ color: "#f7fbff", roughness: 0.94 }),
@@ -441,6 +486,7 @@ for (let i = 0; i < 13; i += 1) {
 const keys = new Set();
 const state = {
   started: false,
+  paused: false,
   won: false,
   score: 0,
   x: courseCenter(-10),
@@ -464,13 +510,22 @@ const winScreen = document.querySelector("#win-screen");
 const menuScreen = document.querySelector("#menu-screen");
 const authPanel = document.querySelector("#auth-panel");
 const trackSelectPanel = document.querySelector("#track-select-panel");
+const settingsPanel = document.querySelector("#settings-panel");
 const authForm = document.querySelector("#auth-form");
+const authUsernameGroup = document.querySelector("#auth-username-group");
+const authUsername = document.querySelector("#auth-username");
 const authEmail = document.querySelector("#auth-email");
 const authPassword = document.querySelector("#auth-password");
 const authMessage = document.querySelector("#auth-message");
 const authTitle = document.querySelector("#auth-title");
 const authSubmit = document.querySelector("#auth-submit");
 const authToggle = document.querySelector("#auth-toggle");
+const displayNameInput = document.querySelector("#display-name-input");
+const usernameMessage = document.querySelector("#username-message");
+const volumeSlider = document.querySelector("#volume-slider");
+const volumeValue = document.querySelector("#volume-value");
+const graphicsQuality = document.querySelector("#graphics-quality");
+const controlLayout = document.querySelector("#control-layout");
 let authUser = null;
 let authMode = "login";
 
@@ -494,11 +549,25 @@ function updateAuthPanel(user) {
   authPanel.classList.toggle("hidden", signedIn);
   trackSelectPanel.classList.toggle("hidden", !signedIn);
   if (user) {
+    const displayName = user.user_metadata?.display_name;
+    document.querySelector("#account-name").textContent =
+      typeof displayName === "string" && displayName.trim()
+        ? displayName
+        : user.email?.split("@")[0] ?? "Kælker";
     document.querySelector("#account-email").textContent = user.email ?? "";
+    if (document.activeElement !== displayNameInput) {
+      displayNameInput.value = typeof displayName === "string"
+        ? displayName
+        : user.email?.split("@")[0] ?? "";
+    }
   } else {
     state.started = false;
+    state.paused = false;
     state.won = false;
+    document.querySelector("#resume-game").classList.add("hidden");
+    document.querySelector("#start-game").innerHTML = "Start turen <span>→</span>";
     winScreen.classList.add("hidden");
+    settingsPanel.classList.add("hidden");
     menuScreen.classList.remove("hidden");
   }
 }
@@ -517,13 +586,68 @@ if (supabase) {
   authMessage.textContent = "Supabase er ikke konfigureret. Tilføj projektets public key for at logge ind.";
   authEmail.disabled = true;
   authPassword.disabled = true;
+  authUsername.disabled = true;
   authSubmit.disabled = true;
   authToggle.disabled = true;
 }
 
+function updateControlLabels() {
+  const arrowKeys = gameSettings.controls === "arrows";
+  const labels = arrowKeys
+    ? { left: "←", right: "→", push: "↑", brake: "↓" }
+    : { left: "A", right: "D", push: "W", brake: "S" };
+  for (const prefix of ["hud", "menu"]) {
+    document.querySelector(`#${prefix}-steer-left`).textContent = labels.left;
+    document.querySelector(`#${prefix}-steer-right`).textContent = labels.right;
+    document.querySelector(`#${prefix}-push-key`).textContent = labels.push;
+    document.querySelector(`#${prefix}-brake-key`).textContent = labels.brake;
+  }
+}
+
+function showSettings() {
+  if (!authUser) return;
+  trackSelectPanel.classList.add("hidden");
+  settingsPanel.classList.remove("hidden");
+}
+
+document.querySelector("#open-settings").addEventListener("click", showSettings);
+document.querySelector("#settings-back").addEventListener("click", () => {
+  settingsPanel.classList.add("hidden");
+  trackSelectPanel.classList.remove("hidden");
+});
+
+volumeSlider.value = String(gameSettings.volume);
+volumeValue.value = `${gameSettings.volume}%`;
+graphicsQuality.value = gameSettings.graphics;
+controlLayout.value = gameSettings.controls;
+updateControlLabels();
+
+volumeSlider.addEventListener("input", () => {
+  gameSettings.volume = Number(volumeSlider.value);
+  volumeValue.value = `${gameSettings.volume}%`;
+  if (masterGain && audioContext) {
+    masterGain.gain.setTargetAtTime(gameSettings.volume / 100, audioContext.currentTime, 0.04);
+  }
+  saveGameSettings();
+});
+
+graphicsQuality.addEventListener("change", () => {
+  gameSettings.graphics = graphicsQuality.value;
+  applyGraphicsSettings();
+  saveGameSettings();
+});
+
+controlLayout.addEventListener("change", () => {
+  gameSettings.controls = controlLayout.value;
+  updateControlLabels();
+  saveGameSettings();
+});
+
 authToggle.addEventListener("click", () => {
   authMode = authMode === "login" ? "signup" : "login";
   const creatingAccount = authMode === "signup";
+  authUsernameGroup.classList.toggle("hidden", !creatingAccount);
+  authUsername.required = creatingAccount;
   authTitle.textContent = creatingAccount ? "Opret konto" : "Log ind";
   authSubmit.textContent = creatingAccount ? "Opret konto" : "Log ind";
   authToggle.textContent = creatingAccount ? "Jeg har allerede en konto" : "Opret en konto";
@@ -540,11 +664,13 @@ authForm.addEventListener("submit", async (event) => {
   try {
     const email = authEmail.value.trim();
     const password = authPassword.value;
+    const username = authUsername.value.trim();
     const result = authMode === "signup"
       ? await supabase.auth.signUp({
         email,
         password,
         options: {
+          data: { display_name: username },
           emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
         },
       })
@@ -564,6 +690,26 @@ authForm.addEventListener("submit", async (event) => {
   }
 });
 
+document.querySelector("#username-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!supabase || !authUser) return;
+  const username = displayNameInput.value.trim();
+  usernameMessage.textContent = "Gemmer brugernavn…";
+  try {
+    const { data, error } = await supabase.auth.updateUser({
+      data: { display_name: username },
+    });
+    if (error) {
+      usernameMessage.textContent = `Kunne ikke gemme brugernavnet: ${error.message}`;
+      return;
+    }
+    updateAuthPanel(data.user);
+    usernameMessage.textContent = "Brugernavn gemt.";
+  } catch (error) {
+    usernameMessage.textContent = `Kunne ikke gemme brugernavnet: ${error instanceof Error ? error.message : "Prøv igen."}`;
+  }
+});
+
 document.querySelector("#sign-out").addEventListener("click", async () => {
   if (!supabase) return;
   try {
@@ -579,8 +725,42 @@ function setMessage(text, seconds = 2.4) {
   state.messageTimer = seconds;
 }
 
+function startAudio() {
+  if (typeof window.AudioContext !== "function") return;
+  if (!audioContext) {
+    audioContext = new window.AudioContext();
+    masterGain = audioContext.createGain();
+    masterGain.gain.value = gameSettings.volume / 100;
+    masterGain.connect(audioContext.destination);
+  }
+  if (audioContext.state === "suspended") {
+    audioContext.resume().catch((error) => console.warn("Kunne ikke starte spillyd:", error));
+  }
+}
+
+function playChime(frequencies) {
+  if (gameSettings.volume === 0) return;
+  startAudio();
+  if (!audioContext || !masterGain) return;
+  frequencies.forEach((frequency, index) => {
+    const oscillator = audioContext.createOscillator();
+    const envelope = audioContext.createGain();
+    const startAt = audioContext.currentTime + index * 0.08;
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+    envelope.gain.setValueAtTime(0.0001, startAt);
+    envelope.gain.exponentialRampToValueAtTime(0.13, startAt + 0.02);
+    envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.2);
+    oscillator.connect(envelope);
+    envelope.connect(masterGain);
+    oscillator.start(startAt);
+    oscillator.stop(startAt + 0.21);
+  });
+}
+
 function restartGame() {
   state.started = true;
+  state.paused = false;
   state.won = false;
   state.score = 0;
   state.speed = 0;
@@ -598,23 +778,43 @@ function restartGame() {
   progressElement.style.width = "0%";
   modeElement.textContent = "PÅ KÆLKEN · 0 km/t";
   winScreen.classList.add("hidden");
+  settingsPanel.classList.add("hidden");
   menuScreen.classList.add("hidden");
-  setMessage(`${activeTrack.name} · Styr med A og D. W giver fart, S bremser.`);
+  startAudio();
+  setMessage(`${activeTrack.name} · Styr med ${gameSettings.controls === "arrows" ? "piletasterne" : "A og D"}.`);
 }
 
 function showMainMenu() {
+  state.paused = state.started && !state.won;
   state.started = false;
   state.won = false;
   keys.clear();
   winScreen.classList.add("hidden");
+  settingsPanel.classList.add("hidden");
+  document.querySelector("#resume-game").classList.toggle("hidden", !state.paused);
+  document.querySelector("#start-game").innerHTML = state.paused
+    ? "Start en ny tur <span>→</span>"
+    : "Start turen <span>→</span>";
   menuScreen.classList.remove("hidden");
 }
 
 window.addEventListener("keydown", (event) => {
+  if (event.code === "Escape") {
+    if (!settingsPanel.classList.contains("hidden")) {
+      settingsPanel.classList.add("hidden");
+      trackSelectPanel.classList.remove("hidden");
+    } else if (state.started && !state.won) {
+      showMainMenu();
+    } else if (state.paused) {
+      resumeGame();
+    }
+    return;
+  }
+  if (event.target instanceof HTMLElement && event.target.matches("input, select, textarea, button")) return;
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
     event.preventDefault();
   }
-  keys.add(event.code);
+  if (state.started && !state.won) keys.add(event.code);
 });
 window.addEventListener("keyup", (event) => keys.delete(event.code));
 window.addEventListener("blur", () => keys.clear());
@@ -634,6 +834,15 @@ document.querySelector("#restart").addEventListener("click", restartGame);
 document.querySelector("#start-game").addEventListener("click", () => {
   if (authUser) restartGame();
 });
+function resumeGame() {
+  if (!authUser || !state.paused) return;
+  state.started = true;
+  state.paused = false;
+  keys.clear();
+  menuScreen.classList.add("hidden");
+  setMessage("Du er tilbage på bakken.");
+}
+document.querySelector("#resume-game").addEventListener("click", resumeGame);
 document.querySelector("#menu-from-win").addEventListener("click", showMainMenu);
 document.querySelector("#main-menu-button").addEventListener("click", showMainMenu);
 
@@ -645,16 +854,21 @@ function collectSnowflakes() {
       flake.group.visible = false;
       state.score += 1;
       scoreElement.textContent = String(state.score);
+      playChime([660]);
       setMessage("Snefnug samlet! Pas på træerne foran dig.");
     }
   }
 }
 
 function updateRiding(delta) {
-  const left = keys.has("KeyA") || keys.has("ArrowLeft");
-  const right = keys.has("KeyD") || keys.has("ArrowRight");
-  const brake = keys.has("KeyS") || keys.has("ArrowDown");
-  const push = keys.has("KeyW") || keys.has("ArrowUp");
+  const left = keys.has(gameSettings.controls === "arrows" ? "ArrowLeft" : "KeyA")
+    || keys.has("TouchLeft");
+  const right = keys.has(gameSettings.controls === "arrows" ? "ArrowRight" : "KeyD")
+    || keys.has("TouchRight");
+  const brake = keys.has(gameSettings.controls === "arrows" ? "ArrowDown" : "KeyS")
+    || keys.has("TouchDown");
+  const push = keys.has(gameSettings.controls === "arrows" ? "ArrowUp" : "KeyW")
+    || keys.has("TouchUp");
 
   const slope = clamp(
     (surfaceHeight(state.x, state.z + 1) - surfaceHeight(state.x, state.z - 1)) * 3,
@@ -713,6 +927,7 @@ function updateRiding(delta) {
     state.won = true;
     document.querySelector("#final-score").textContent = String(state.score);
     winScreen.classList.remove("hidden");
+    playChime([523, 659, 784]);
   }
 }
 
@@ -755,8 +970,7 @@ function animate() {
 window.addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  applyGraphicsSettings();
 });
 
 document.querySelector("#loading").classList.add("hidden");
