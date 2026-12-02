@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#b7dff5" />
     <title data-i18n="page.title">The Ride — et lille vintereventyr</title>
-    <script type="module" crossorigin src="/theride/assets/index-Dtn32een.js"></script>
+    <script type="module" crossorigin src="/theride/assets/index-B-glt-nb.js"></script>
     <link rel="modulepreload" crossorigin href="/theride/assets/three-CJ32pqD4.js">
     <link rel="modulepreload" crossorigin href="/theride/assets/supabase-DGlJwokM.js">
-    <link rel="stylesheet" crossorigin href="/theride/assets/index-CbL-7Ulo.css">
+    <link rel="stylesheet" crossorigin href="/theride/assets/index-DghfOlMr.css">
   </head>
   <body>
     <main id="game">
@@ -81,13 +81,14 @@
               <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" required />
               <button id="auth-submit" type="submit" data-i18n="auth.login">Log ind</button>
               <button id="auth-toggle" type="button" data-i18n="auth.toggleSignup">Opret en konto</button>
+              <button id="play-as-guest" type="button" data-i18n="auth.guest">Spil som gæst</button>
               <p id="auth-message" role="status" aria-live="polite"></p>
             </form>
           </section>
 
           <section id="track-select-panel" class="hidden">
             <div class="account-row">
-              <span><span data-i18n="account.loggedIn">Logget ind som</span> <strong id="account-name"></strong><br /><span id="account-email"></span></span>
+              <span><span id="account-label" data-i18n="account.loggedIn">Logget ind som</span> <strong id="account-name"></strong><br /><span id="account-email"></span></span>
               <div class="account-actions">
                 <button id="open-settings" type="button" data-i18n="account.settings">Indstillinger</button>
                 <button id="sign-out" type="button" data-i18n="account.logout">Log ud</button>
@@ -126,7 +127,38 @@
                 <br /><kbd>Space</kbd> <span data-i18n="controls.hop">hop</span> <kbd>Q</kbd> <span data-i18n="controls.backflip">backflip</span> <kbd>E</kbd> <span data-i18n="controls.spin">spin</span></p>
               <button id="resume-game" class="hidden" type="button" data-i18n="menu.resume">Fortsæt turen</button>
               <button id="start-game" type="button"><span id="start-game-label" data-i18n="menu.start">Start turen</span> <span>→</span></button>
+              <button id="ai-race" type="button" data-i18n="ai.start">Kør mod AI</button>
             </div>
+            <section id="online-panel" class="online-panel" aria-labelledby="online-title">
+              <div class="online-heading">
+                <div>
+                  <span class="eyebrow" data-i18n="online.eyebrow">KØR SAMMEN</span>
+                  <h3 id="online-title" data-i18n="online.title">Online multiplayer</h3>
+                </div>
+                <p data-i18n="online.courseNote">Spillere skal vælge samme bane.</p>
+              </div>
+              <p id="multiplayer-login-note" data-i18n="online.loginRequired">Log ind for at spille online.</p>
+              <div id="online-actions" class="online-actions">
+                <button id="join-public-game" type="button" data-i18n="online.public">Find offentligt spil</button>
+                <button id="create-private-game" type="button" data-i18n="online.createPrivate">Opret privat spil</button>
+                <form id="join-private-form">
+                  <label for="room-code-input" data-i18n="online.roomCode">Rumkode</label>
+                  <input id="room-code-input" type="text" maxlength="8" minlength="8" pattern="[A-Za-z0-9]{8}" autocomplete="off" required />
+                  <button type="submit" data-i18n="online.joinPrivate">Deltag med kode</button>
+                </form>
+              </div>
+              <div id="online-lobby" class="online-lobby hidden">
+                <p id="multiplayer-status" role="status" aria-live="polite"></p>
+                <div id="room-code-row" class="room-code-row hidden">
+                  <strong id="room-code"></strong>
+                  <button id="copy-room-code" type="button" data-i18n="online.copyCode">Kopiér kode</button>
+                </div>
+                <div class="online-lobby-actions">
+                  <button id="start-online-game" type="button" data-i18n="online.start">Start onlineræs</button>
+                  <button id="leave-online-game" type="button" data-i18n="online.leave">Forlad spil</button>
+                </div>
+              </div>
+            </section>
           </section>
 
           <section id="settings-panel" class="settings-panel hidden" aria-labelledby="settings-title">
@@ -198,6 +230,7 @@
           <h2 data-i18n="win.title">Du kom hele vejen ned.</h2>
           <p><span data-i18n="win.score">Du samlede</span> <strong id="final-score">0</strong> <span data-i18n="win.outOf">af</span> <strong id="final-score-total">15</strong> <span data-i18n="win.snowflakes">snefnug.</span></p>
           <p><span data-i18n="win.trickPoints">Trickpoint:</span> <strong id="final-trick-score">0</strong></p>
+          <p id="race-result" class="hidden"></p>
           <button id="restart" type="button" data-i18n="win.restart">Kør en tur mere</button>
           <button id="menu-from-win" type="button" data-i18n="win.chooseTrack">Vælg en anden bane</button>
         </div>
