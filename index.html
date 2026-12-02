@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#b7dff5" />
     <title>The Ride — et lille vintereventyr</title>
-    <script type="module" crossorigin src="/theride/assets/index-Bw5Sb4pf.js"></script>
-    <link rel="stylesheet" crossorigin href="/theride/assets/index-B_IB0X8J.css">
+    <script type="module" crossorigin src="/theride/assets/index-KC3Zf6mj.js"></script>
+    <link rel="modulepreload" crossorigin href="/theride/assets/three-BQh8-Sp8.js">
+    <link rel="modulepreload" crossorigin href="/theride/assets/supabase-DGlJwokM.js">
+    <link rel="stylesheet" crossorigin href="/theride/assets/index-Dzt13h02.css">
   </head>
   <body>
     <main id="game">
@@ -19,69 +21,91 @@
           <span class="eyebrow">SNEFNUG</span>
           <strong><span id="score">0</span><span class="score-total"> / <span id="score-total">15</span></span></strong>
         </div>
-        <p id="message">Gå hen til kælkens, og tryk E for at kælke.</p>
+        <p id="message">Vælg en bane, og kør af sted.</p>
         <div class="progress-track" aria-label="Fremskridt ned ad bakken">
           <span id="progress"></span>
         </div>
-        <span id="mode">TIL FODS</span>
+        <span id="mode">KÆLKEN KLAR</span>
         <button id="main-menu-button" type="button">BANER</button>
       </div>
 
       <div id="controls-help">
-        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gå / styr</span>
-        <span><kbd>E</kbd> hop på eller af</span>
+        <span><kbd>A</kbd><kbd>D</kbd> styr</span>
         <span><kbd>W</kbd> fart <kbd>S</kbd> brems</span>
       </div>
 
-      <div id="touch-controls" aria-label="Bevægelse">
+      <div id="touch-controls" aria-label="Styring">
         <div class="d-pad">
-          <button type="button" data-key="KeyW" aria-label="Frem">▲</button>
+          <button type="button" data-key="KeyW" aria-label="Fart">▲</button>
           <button type="button" data-key="KeyA" aria-label="Venstre">◀</button>
-          <button type="button" data-key="KeyS" aria-label="Tilbage eller brems">▼</button>
+          <button type="button" data-key="KeyS" aria-label="Brems">▼</button>
           <button type="button" data-key="KeyD" aria-label="Højre">▶</button>
         </div>
       </div>
-      <button id="ride-button" type="button">Sæt dig på kælk · E</button>
 
       <section id="menu-screen" aria-label="Hovedmenu">
         <div class="menu-panel">
           <div class="menu-heading">
             <span class="eyebrow">ET VINTEREVENTYR I 3D</span>
             <h2>The Ride</h2>
-            <p>Vælg en bakke, find kælkens, og tag turen hele vejen ned.</p>
+            <p>Find din bane, sæt dig til rette, og tag turen hele vejen ned.</p>
           </div>
-          <div class="track-heading">
-            <div>
-              <span class="eyebrow">VÆLG DIN RUTE</span>
-              <h3 id="selected-track-name">Bakkedalen</h3>
+
+          <section id="auth-panel" class="auth-panel">
+            <div class="auth-heading">
+              <span class="eyebrow">DIN TUR STARTER HER</span>
+              <h3 id="auth-title">Log ind</h3>
+              <p>Brug din e-mail og adgangskode. Der er ikke 2FA i spillet.</p>
             </div>
-            <span class="track-count">3 BANER</span>
-          </div>
-          <div class="track-grid">
-            <button class="track-card" type="button" data-track="bakke">
-              <span class="track-level">BEGYNDER</span>
-              <strong>Bakkedalen</strong>
-              <span class="track-description">En bred, rolig tur med bløde sving.</span>
-              <span class="track-meta">125 m · 12 snefnug</span>
-            </button>
-            <button class="track-card" type="button" data-track="skov">
-              <span class="track-level">ØVET</span>
-              <strong>Skovslalomet</strong>
-              <span class="track-description">Snoede passager mellem tætte grantræer.</span>
-              <span class="track-meta">170 m · 15 snefnug</span>
-            </button>
-            <button class="track-card" type="button" data-track="fjeld">
-              <span class="track-level">EKSPERT</span>
-              <strong>Fjeldfaldet</strong>
-              <span class="track-description">Den lange, hurtige rute med skarpe sving.</span>
-              <span class="track-meta">215 m · 18 snefnug</span>
-            </button>
-          </div>
-          <div class="menu-footer">
-            <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gå og styr
-              <span>·</span> <kbd>E</kbd> på/af kælk
-              <span>·</span> <kbd>W</kbd> fart <kbd>S</kbd> brems</p>
-            <button id="start-game" type="button">Start turen <span>→</span></button>
+
+            <form id="auth-form">
+              <label for="auth-email">E-mail</label>
+              <input id="auth-email" name="email" type="email" autocomplete="email" required />
+              <label for="auth-password">Adgangskode</label>
+              <input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" required />
+              <button id="auth-submit" type="submit">Log ind</button>
+              <button id="auth-toggle" type="button">Opret en konto</button>
+              <p id="auth-message" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+
+          <section id="track-select-panel" class="hidden">
+            <div class="account-row">
+              <span>Logget ind som <strong id="account-email"></strong></span>
+              <button id="sign-out" type="button">Log ud</button>
+            </div>
+            <div class="track-heading">
+              <div>
+                <span class="eyebrow">VÆLG DIN RUTE</span>
+                <h3 id="selected-track-name">Bakkedalen</h3>
+              </div>
+              <span class="track-count">3 BANER</span>
+            </div>
+            <div class="track-grid">
+              <button class="track-card" type="button" data-track="bakke">
+                <span class="track-level">BEGYNDER</span>
+                <strong>Bakkedalen</strong>
+                <span class="track-description">En bred, rolig tur med bløde sving.</span>
+                <span class="track-meta">125 m · 12 snefnug</span>
+              </button>
+              <button class="track-card" type="button" data-track="skov">
+                <span class="track-level">ØVET</span>
+                <strong>Skovslalomet</strong>
+                <span class="track-description">Snoede passager mellem tætte grantræer.</span>
+                <span class="track-meta">170 m · 15 snefnug</span>
+              </button>
+              <button class="track-card" type="button" data-track="fjeld">
+                <span class="track-level">EKSPERT</span>
+                <strong>Fjeldfaldet</strong>
+                <span class="track-description">Den lange, hurtige rute med skarpe sving.</span>
+                <span class="track-meta">215 m · 18 snefnug</span>
+              </button>
+            </div>
+            <div class="menu-footer">
+              <p><kbd>A</kbd><kbd>D</kbd> styr
+                <span>·</span> <kbd>W</kbd> fart <kbd>S</kbd> brems</p>
+              <button id="start-game" type="button">Start turen <span>→</span></button>
+            </div>
           </div>
         </div>
       </section>
