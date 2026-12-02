@@ -3,9 +3,9 @@ import "./style.css";
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#b7dff5");
-scene.fog = new THREE.Fog("#c9e8f7", 45, 145);
+scene.fog = new THREE.Fog("#c9e8f7", 65, 205);
 
-const camera = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, 0.1, 220);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 320);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -21,10 +21,10 @@ const sun = new THREE.DirectionalLight("#fff5df", 3);
 sun.position.set(-14, 28, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -38;
-sun.shadow.camera.right = 38;
-sun.shadow.camera.top = 40;
-sun.shadow.camera.bottom = -85;
+sun.shadow.camera.left = -90;
+sun.shadow.camera.right = 90;
+sun.shadow.camera.top = 60;
+sun.shadow.camera.bottom = -205;
 sun.shadow.bias = -0.00025;
 scene.add(sun);
 
@@ -48,17 +48,40 @@ const mat = {
 
 const clamp = THREE.MathUtils.clamp;
 const smooth = (t) => t * t * (3 - 2 * t);
+const COURSE_END_Z = -180;
+const COURSE_LENGTH = 168;
+
+function courseProgress(z) {
+  return clamp((-z - 12) / COURSE_LENGTH, 0, 1);
+}
+
+function courseCenter(z) {
+  const progress = courseProgress(z);
+  return Math.sin(progress * Math.PI * 4.8) * 10
+    + Math.sin(progress * Math.PI * 10.4) * 3.2;
+}
 
 function groundHeight(z) {
-  const t = clamp((z + 59) / 46, 0, 1);
-  return 10 * smooth(t);
+  const progress = courseProgress(z);
+  const rollingHills = Math.sin(progress * Math.PI * 10)
+    * 0.9 * Math.sin(progress * Math.PI);
+  return 10.5 * (1 - smooth(progress)) + rollingHills;
+}
+
+function surfaceHeight(x, z) {
+  const distanceFromTrack = Math.abs(x - courseCenter(z));
+  const ridgeAmount = smooth(clamp((distanceFromTrack - 13) / 42, 0, 1));
+  const mountainRidge = ridgeAmount * (2.1 + 4 * Math.sin(z * 0.04 + x * 0.025) ** 2);
+  const snowDrift = Math.sin(x * 0.09 + z * 0.035) * 0.22
+    + Math.sin(x * 0.17 - z * 0.025) * 0.12;
+  return groundHeight(z) + mountainRidge + snowDrift;
 }
 
 function createTerrain() {
-  const columns = 56;
-  const rows = 140;
-  const width = 64;
-  const depth = 128;
+  const columns = 96;
+  const rows = 300;
+  const width = 160;
+  const depth = 220;
   const positions = [];
   const indices = [];
   const colors = [];
@@ -67,10 +90,9 @@ function createTerrain() {
     const z = 16 - (row / rows) * depth;
     for (let column = 0; column <= columns; column += 1) {
       const x = -width / 2 + (column / columns) * width;
-      const edgeFade = clamp((29 - Math.abs(x)) / 9, 0, 1);
-      const ripple = (Math.sin(x * 0.34 + z * 0.12) * 0.12
-        + Math.sin(x * 0.17 - z * 0.08) * 0.1) * edgeFade;
-      const y = groundHeight(z) + ripple;
+      const ripple = Math.sin(x * 0.34 + z * 0.12) * 0.08
+        + Math.sin(x * 0.17 - z * 0.08) * 0.07;
+      const y = surfaceHeight(x, z) + ripple;
       positions.push(x, y, z);
       const shade = 0.94 + Math.sin(x * 0.14 + z * 0.06) * 0.035;
       colors.push(shade, shade + 0.015, shade + 0.025);
@@ -129,7 +151,7 @@ for (const x of [-0.39, 0.39]) {
 const handle = new THREE.Mesh(new THREE.BoxGeometry(0.77, 0.08, 0.09), mat.wood);
 handle.position.set(0, 0.55, 0.63);
 sled.add(handle);
-sled.position.set(0, groundHeight(-10) + 0.03, -10);
+sled.position.set(courseCenter(-10), surfaceHeight(courseCenter(-10), -10) + 0.03, -10);
 scene.add(sled);
 
 function makePerson() {
@@ -165,7 +187,7 @@ function makePerson() {
 }
 
 const player = makePerson();
-player.position.set(-4.5, groundHeight(-8), -8);
+player.position.set(-4.5, surfaceHeight(-4.5, -8), -8);
 scene.add(player);
 
 function makePine(x, z, size = 1) {
@@ -188,18 +210,31 @@ function makePine(x, z, size = 1) {
     foliage.receiveShadow = true;
     tree.add(foliage);
   }
-  tree.position.set(x, groundHeight(z), z);
+  tree.position.set(x, surfaceHeight(x, z), z);
   scene.add(tree);
   obstacles.push({ x, z, radius: 0.72 * size });
 }
 
 const obstacles = [];
-[
-  [-13, -17, 1.35], [13, -20, 1.5], [-8, -24, 0.95], [18, -29, 1.25],
-  [-17, -34, 1.5], [8, -39, 1.2], [-10, -45, 1.1], [16, -49, 1.5],
-  [-20, -54, 1.35], [7, -57, 1.15], [-25, -12, 1.6], [24, -16, 1.4],
-  [-23, -42, 1.5], [26, -48, 1.4],
-].forEach(([x, z, size]) => makePine(x, z, size));
+for (let index = 0, z = -19; z > COURSE_END_Z + 7; index += 1, z -= 8) {
+  const center = courseCenter(z);
+  const offset = Math.sin(index * 1.7) * 1.3;
+  makePine(center - 15 + offset, z, 0.86 + (index % 3) * 0.12);
+  makePine(center + 15 - offset, z - 3.5, 0.9 + (index % 2) * 0.18);
+}
+
+for (let index = 0, z = -30; z > COURSE_END_Z; index += 1, z -= 14) {
+  const side = index % 2 === 0 ? -1 : 1;
+  const x = courseCenter(z) + side * (6 + (index % 3) * 1.4);
+  makePine(x, z, 0.78);
+}
+
+for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 17) {
+  for (const side of [-1, 1]) {
+    const x = courseCenter(z) + side * (34 + Math.sin(index * 1.4) * 5);
+    makePine(x, z, 1.2 + (index % 3) * 0.2);
+  }
+}
 
 function makeSnowflake(x, z) {
   const group = new THREE.Group();
@@ -209,37 +244,74 @@ function makeSnowflake(x, z) {
   );
   core.castShadow = true;
   group.add(core);
-  group.position.set(x, groundHeight(z) + 1.05, z);
+  group.position.set(x, surfaceHeight(x, z) + 1.05, z);
   scene.add(group);
   snowflakes.push({ group, x, z, collected: false, phase: Math.random() * Math.PI * 2 });
 }
 
 const snowflakes = [];
-[
-  [-3.5, -18], [4.5, -26], [-4.5, -34], [4, -42], [-3, -50], [1, -56],
-].forEach(([x, z]) => makeSnowflake(x, z));
+for (let index = 0; index < 15; index += 1) {
+  const z = -20 - index * 10;
+  const x = courseCenter(z) + Math.sin(index * 1.8) * 5;
+  makeSnowflake(x, z);
+}
 
 const flags = [];
-for (const z of [-20, -32, -44, -56]) {
-  const flag = new THREE.Group();
-  const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.045, 0.07, 2.1, 7),
-    mat.trim,
-  );
-  pole.position.y = 1.05;
-  pole.castShadow = true;
-  flag.add(pole);
-  const fabric = new THREE.Mesh(
-    new THREE.BoxGeometry(0.8, 0.43, 0.055),
-    new THREE.MeshStandardMaterial({ color: "#f48770", roughness: 0.65 }),
-  );
-  fabric.position.set(0.4, 1.74, 0);
-  fabric.castShadow = true;
-  flag.add(fabric);
-  flag.position.set(-18, groundHeight(z), z);
-  scene.add(flag);
-  flags.push(flag);
+for (let z = -28; z > COURSE_END_Z + 8; z -= 24) {
+  for (const side of [-1, 1]) {
+    const x = courseCenter(z) + side * 16;
+    const flag = new THREE.Group();
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.07, 2.1, 7),
+      mat.trim,
+    );
+    pole.position.y = 1.05;
+    pole.castShadow = true;
+    flag.add(pole);
+    const fabric = new THREE.Mesh(
+      new THREE.BoxGeometry(0.8, 0.43, 0.055),
+      new THREE.MeshStandardMaterial({ color: side < 0 ? "#f48770" : "#71c8b3", roughness: 0.65 }),
+    );
+    fabric.position.set(0.4, 1.74, 0);
+    fabric.castShadow = true;
+    flag.add(fabric);
+    flag.position.set(x, surfaceHeight(x, z), z);
+    scene.add(flag);
+    flags.push(flag);
+  }
 }
+
+function addFinishGate() {
+  const z = COURSE_END_Z + 5;
+  const center = courseCenter(z);
+  const gate = new THREE.Group();
+  for (const side of [-1, 1]) {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.32, 5.2, 10),
+      mat.trim,
+    );
+    post.position.set(side * 5, 2.6, 0);
+    post.castShadow = true;
+    gate.add(post);
+    const marker = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 0.65, 0.42),
+      mat.runner,
+    );
+    marker.position.set(side * 5, 4.55, 0);
+    gate.add(marker);
+  }
+  const beam = new THREE.Mesh(
+    new THREE.BoxGeometry(10.5, 0.72, 0.55),
+    mat.runner,
+  );
+  beam.position.y = 5.1;
+  beam.castShadow = true;
+  gate.add(beam);
+  gate.position.set(center, surfaceHeight(center, z), z);
+  scene.add(gate);
+}
+
+addFinishGate();
 
 const clouds = [];
 const cloudMaterial = new THREE.MeshStandardMaterial({
@@ -256,7 +328,7 @@ for (let i = 0; i < 13; i += 1) {
     blob.position.set(puff * 1.3 - 2, Math.random() * 0.22, Math.random() * 0.4);
     cloud.add(blob);
   }
-  cloud.position.set((Math.random() - 0.5) * 85, 17 + Math.random() * 22, -20 - Math.random() * 90);
+  cloud.position.set((Math.random() - 0.5) * 130, 20 + Math.random() * 28, -20 - Math.random() * 180);
   cloud.userData.speed = 0.12 + Math.random() * 0.18;
   scene.add(cloud);
   clouds.push(cloud);
@@ -323,9 +395,9 @@ function restartGame() {
   state.speed = 0;
   state.x = -4.5;
   state.z = -8;
-  player.position.set(state.x, groundHeight(state.z), state.z);
+  player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
   player.visible = true;
-  sled.position.set(0, groundHeight(-10) + 0.03, -10);
+  sled.position.set(courseCenter(-10), surfaceHeight(courseCenter(-10), -10) + 0.03, -10);
   sled.rotation.set(0, 0, 0);
   snowflakes.forEach((flake) => {
     flake.collected = false;
@@ -390,8 +462,8 @@ function updateWalking(delta) {
 
   if (direction.lengthSq() > 0) {
     direction.normalize();
-    const nextX = clamp(state.x + direction.x * 4.3 * delta, -27, 27);
-    const nextZ = clamp(state.z + direction.z * 4.3 * delta, -58, 12);
+    const nextX = clamp(state.x + direction.x * 4.3 * delta, -70, 70);
+    const nextZ = clamp(state.z + direction.z * 4.3 * delta, COURSE_END_Z + 5, 12);
     const nearSled = Math.hypot(nextX - sled.position.x, nextZ - sled.position.z) < 1.05;
     if (!nearSled) {
       state.x = nextX;
@@ -400,7 +472,7 @@ function updateWalking(delta) {
     player.rotation.y = Math.atan2(direction.x, direction.z);
   }
 
-  player.position.set(state.x, groundHeight(state.z), state.z);
+  player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
   player.position.y += Math.sin(elapsed * 8) * (direction.lengthSq() > 0 ? 0.045 : 0);
   collectSnowflakes();
 
@@ -419,35 +491,44 @@ function updateRiding(delta) {
   const brake = keys.has("KeyS") || keys.has("ArrowDown");
   const push = keys.has("KeyW") || keys.has("ArrowUp");
 
-  state.speed = clamp(state.speed + 3.8 * delta, 0, 18);
-  if (push) state.speed = clamp(state.speed + 4.5 * delta, 0, 18);
+  state.speed = clamp(state.speed + 3.8 * delta, 0, 22);
+  if (push) state.speed = clamp(state.speed + 4.5 * delta, 0, 22);
   if (brake) state.speed = Math.max(1.6, state.speed - 8 * delta);
 
   const steering = Number(right) - Number(left);
-  state.x = clamp(state.x + steering * (2.6 + state.speed * 0.34) * delta, -25, 25);
+  const previousCenter = courseCenter(state.z);
   state.z -= state.speed * delta;
-  sled.position.set(state.x, groundHeight(state.z) + 0.03, state.z);
-  sled.rotation.y = -steering * 0.14;
+  const nextCenter = courseCenter(state.z);
+  state.x += nextCenter - previousCenter;
+  state.x += steering * (2.8 + state.speed * 0.25) * delta;
+  state.x = clamp(state.x, nextCenter - 22, nextCenter + 22);
+  sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
+  const courseTurn = courseCenter(state.z - 2) - courseCenter(state.z);
+  sled.rotation.y = -Math.atan2(courseTurn, 2) - steering * 0.14;
   sled.rotation.z = -steering * Math.min(state.speed * 0.008, 0.18);
 
   for (const obstacle of obstacles) {
     const distance = Math.hypot(state.x - obstacle.x, state.z - obstacle.z);
     if (distance < obstacle.radius + 0.55) {
       state.speed *= 0.76;
-      state.x = clamp(state.x + (state.x < obstacle.x ? -1 : 1) * 0.22, -25, 25);
+      state.x = clamp(
+        state.x + (state.x < obstacle.x ? -1 : 1) * 0.22,
+        nextCenter - 22,
+        nextCenter + 22,
+      );
       setMessage("Av! Pas på træerne, og hold balancen.", 1.2);
       break;
     }
   }
 
   collectSnowflakes();
-  player.position.set(state.x, groundHeight(state.z), state.z);
+  player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
   modeElement.textContent = `PÅ KÆLKEN · ${Math.round(state.speed * 3.6)} km/t`;
-  progressElement.style.width = `${Math.round(clamp((-state.z - 10) / 50, 0, 1) * 100)}%`;
+  progressElement.style.width = `${Math.round(clamp((-state.z - 10) / (Math.abs(COURSE_END_Z) - 10), 0, 1) * 100)}%`;
   rideButton.textContent = "Stå af kælk · E";
   rideButton.classList.add("ready");
 
-  if (state.z < -60) {
+  if (state.z < COURSE_END_Z + 3) {
     state.won = true;
     document.querySelector("#final-score").textContent = String(state.score);
     winScreen.classList.remove("hidden");
@@ -455,10 +536,16 @@ function updateRiding(delta) {
 }
 
 function updateCamera(delta) {
-  const height = groundHeight(state.z);
-  cameraTarget.set(state.x, height + (state.riding ? 0.8 : 1.05), state.z - 1.5);
-  cameraPosition.set(state.x + 8.5, height + 8.5, state.z + 12);
-  camera.position.lerp(cameraPosition, 1 - Math.exp(-2.8 * delta));
+  const height = surfaceHeight(state.x, state.z);
+  const forwardCurve = courseCenter(state.z - 5) - courseCenter(state.z);
+  const backCurve = courseCenter(state.z + 12) - courseCenter(state.z);
+  cameraTarget.set(state.x + forwardCurve * 0.35, height + 0.9, state.z - 4.2);
+  cameraPosition.set(
+    state.x + backCurve * 0.55 + 3.2,
+    height + (state.riding ? 7.2 : 8.5),
+    state.z + (state.riding ? 13 : 15),
+  );
+  camera.position.lerp(cameraPosition, 1 - Math.exp(-3.3 * delta));
   camera.lookAt(cameraTarget);
 }
 
@@ -477,11 +564,11 @@ function animate() {
   snowflakes.forEach((flake) => {
     if (flake.collected) return;
     flake.group.rotation.y += delta * 1.3;
-    flake.group.position.y = groundHeight(flake.z) + 1.05 + Math.sin(elapsed * 2.2 + flake.phase) * 0.16;
+    flake.group.position.y = surfaceHeight(flake.x, flake.z) + 1.05 + Math.sin(elapsed * 2.2 + flake.phase) * 0.16;
   });
   clouds.forEach((cloud) => {
     cloud.position.x += cloud.userData.speed * delta;
-    if (cloud.position.x > 52) cloud.position.x = -52;
+    if (cloud.position.x > 78) cloud.position.x = -78;
   });
   updateCamera(delta);
   renderer.render(scene, camera);
