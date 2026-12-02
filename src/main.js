@@ -107,8 +107,8 @@ const requestedTrack = new URLSearchParams(window.location.search).get("track");
 const activeTrack = TRACKS.find((track) => track.id === requestedTrack) ?? TRACKS[0];
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#b7dff5");
-scene.fog = new THREE.Fog("#c9e8f7", 65, activeTrack.length + 45);
+scene.background = new THREE.Color("#bfdced");
+scene.fog = new THREE.Fog("#d1e8f4", 85, activeTrack.length + 60);
 
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 320);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -117,12 +117,13 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.05;
 document.querySelector("#game").prepend(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight("#edf8ff", "#879aa7", 2.25));
-const sun = new THREE.DirectionalLight("#fff5df", 3);
-sun.position.set(-14, 28, 12);
+scene.add(new THREE.HemisphereLight("#f0f8ff", "#84949d", 1.8));
+scene.add(new THREE.AmbientLight("#d9eaff", 0.28));
+const sun = new THREE.DirectionalLight("#fff2d6", 3.5);
+sun.position.set(-20, 34, 10);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -90;
@@ -130,6 +131,7 @@ sun.shadow.camera.right = 90;
 sun.shadow.camera.top = 60;
 sun.shadow.camera.bottom = -205;
 sun.shadow.bias = -0.00025;
+sun.shadow.normalBias = 0.035;
 scene.add(sun);
 
 function applyGraphicsSettings() {
@@ -198,30 +200,55 @@ function surfaceHeight(x, z) {
     1,
   ));
   const mountainRidge = ridgeAmount * (2.1 + 4 * Math.sin(z * 0.04 + x * 0.025) ** 2);
-  const snowDrift = Math.sin(x * 0.09 + z * 0.035) * 0.22
-    + Math.sin(x * 0.17 - z * 0.025) * 0.12;
+  const snowDrift = Math.sin(x * 0.045 + z * 0.035) * 0.12
+    + Math.sin(x * 0.08 - z * 0.02) * 0.055;
   return groundHeight(z) + mountainRidge + snowDrift;
 }
 
+function createSnowTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Kunne ikke oprette sneens tekstur.");
+  const image = context.createImageData(canvas.width, canvas.height);
+  for (let index = 0; index < image.data.length; index += 4) {
+    const grain = 226 + Math.floor(Math.random() * 30);
+    image.data[index] = grain - 8;
+    image.data[index + 1] = grain;
+    image.data[index + 2] = Math.min(255, grain + 5);
+    image.data[index + 3] = 255;
+  }
+  context.putImageData(image, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(28, 44);
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+
 function createTerrain() {
-  const columns = 96;
-  const rows = Math.ceil((activeTrack.length + 52) * 1.35);
+  const columns = 128;
+  const rows = Math.ceil((activeTrack.length + 52) * 1.65);
   const width = 160;
   const depth = activeTrack.length + 52;
   const positions = [];
   const indices = [];
   const colors = [];
+  const uvs = [];
 
   for (let row = 0; row <= rows; row += 1) {
     const z = 16 - (row / rows) * depth;
     for (let column = 0; column <= columns; column += 1) {
       const x = -width / 2 + (column / columns) * width;
-      const ripple = Math.sin(x * 0.34 + z * 0.12) * 0.08
-        + Math.sin(x * 0.17 - z * 0.08) * 0.07;
-      const y = surfaceHeight(x, z) + ripple;
+      const y = surfaceHeight(x, z);
       positions.push(x, y, z);
       const shade = 0.94 + Math.sin(x * 0.14 + z * 0.06) * 0.035;
       colors.push(shade, shade + 0.015, shade + 0.025);
+      uvs.push(column / columns, row / rows);
 
       if (row < rows && column < columns) {
         const a = row * (columns + 1) + column;
@@ -234,11 +261,19 @@ function createTerrain() {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
+  const snowTexture = createSnowTexture();
+  const snowBumpTexture = snowTexture.clone();
+  snowBumpTexture.colorSpace = THREE.NoColorSpace;
+  snowBumpTexture.needsUpdate = true;
   const terrainMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.98,
+    map: snowTexture,
+    bumpMap: snowBumpTexture,
+    bumpScale: 0.035,
+    roughness: 0.92,
     side: THREE.DoubleSide,
   });
   const terrain = new THREE.Mesh(geometry, terrainMaterial);
@@ -570,6 +605,7 @@ const state = {
   z: -10,
   speed: 0,
   steering: 0,
+  lateralVelocity: 0,
   messageTimer: 0,
 };
 const cameraTarget = new THREE.Vector3();
@@ -863,6 +899,7 @@ function restartGame() {
   state.score = 0;
   state.speed = 0;
   state.steering = 0;
+  state.lateralVelocity = 0;
   state.x = courseCenter(-10);
   state.z = -10;
   keys.clear();
@@ -982,32 +1019,50 @@ function updateRiding(delta) {
     || keys.has("TouchUp");
   const previousZ = state.z;
 
-  const slope = clamp(
-    (surfaceHeight(state.x, state.z + 1) - surfaceHeight(state.x, state.z - 1)) * 3,
-    -1.5,
-    2.8,
+  const grade = clamp(
+    (surfaceHeight(state.x, state.z + 1) - surfaceHeight(state.x, state.z - 1)) * 0.5,
+    -0.35,
+    0.35,
   );
+  const gravityAcceleration = grade * 9.81;
+  const aerodynamicDrag = 0.1 + state.speed * state.speed * 0.003;
   state.speed = clamp(
-    state.speed + (activeTrack.acceleration + slope * 0.45) * delta,
+    state.speed + (
+      gravityAcceleration
+      + activeTrack.acceleration * 0.65
+      + (push ? 1.7 : 0)
+      - aerodynamicDrag
+    ) * delta,
     0,
     activeTrack.maxSpeed,
   );
-  if (push) state.speed = clamp(state.speed + 1.4 * delta, 0, activeTrack.maxSpeed);
-  if (brake) state.speed = Math.max(0.35, state.speed - activeTrack.braking * delta);
-  else state.speed = Math.max(0, state.speed - 0.08 * delta);
+  if (brake) {
+    state.speed = Math.max(
+      0,
+      state.speed - (activeTrack.braking + Math.max(0, gravityAcceleration) * 0.4) * delta,
+    );
+  }
 
   const steeringInput = Number(right) - Number(left);
-  state.steering = THREE.MathUtils.damp(state.steering, steeringInput, 7, delta);
+  state.steering = THREE.MathUtils.damp(state.steering, steeringInput, 5.2, delta);
   const previousCenter = courseCenter(state.z);
   state.z -= state.speed * delta;
   const nextCenter = courseCenter(state.z);
+  state.lateralVelocity += state.steering
+    * (0.95 + state.speed * 0.11)
+    * activeTrack.steering
+    * delta;
+  state.lateralVelocity *= Math.exp(-1.9 * delta);
   state.x += nextCenter - previousCenter;
-  state.x += state.steering * (1.55 + state.speed * 0.11) * activeTrack.steering * delta;
-  if (steeringInput === 0) {
-    state.x += (nextCenter - state.x) * Math.min(1, activeTrack.steeringAssist * delta);
-  }
+  state.x += state.lateralVelocity * delta;
+  const centeringAssist = activeTrack.steeringAssist * (steeringInput === 0 ? 1 : 0.18);
+  state.x += (nextCenter - state.x) * Math.min(1, centeringAssist * delta);
   const laneLimit = activeTrack.laneHalfWidth + 5;
-  state.x = clamp(state.x, nextCenter - laneLimit, nextCenter + laneLimit);
+  const minimumX = nextCenter - laneLimit;
+  const maximumX = nextCenter + laneLimit;
+  state.x = clamp(state.x, minimumX, maximumX);
+  if (state.x === minimumX && state.lateralVelocity < 0) state.lateralVelocity = 0;
+  if (state.x === maximumX && state.lateralVelocity > 0) state.lateralVelocity = 0;
 
   if (!state.airborne) {
     const crossedRamp = ramps.find((ramp) => (
@@ -1076,7 +1131,11 @@ function updateRiding(delta) {
   sled.rotation.y = -Math.atan2(courseTurn, 2) - state.steering * 0.1;
   sled.rotation.x = clamp(-Math.atan2(slopeHeight, 2), -0.32, 0.32) + state.flipRotation;
   sled.rotation.y += state.spinRotation;
-  sled.rotation.z = -state.steering * Math.min(state.speed * 0.006, 0.14);
+  sled.rotation.z = clamp(
+    -state.lateralVelocity * 0.035 - state.steering * 0.025,
+    -0.18,
+    0.18,
+  );
 
   for (const obstacle of obstacles) {
     if (state.airHeight > obstacle.height) continue;
@@ -1088,7 +1147,8 @@ function updateRiding(delta) {
         nextCenter - laneLimit,
         nextCenter + laneLimit,
       );
-      setMessage("Pas på træerne — styr blødt udenom.", 1.2);
+      state.lateralVelocity *= 0.25;
+      setMessage("Pas på forhindringen — styr blødt udenom.", 1.2);
       break;
     }
   }
@@ -1115,6 +1175,9 @@ function updateCamera(delta) {
   const height = surfaceHeight(state.x, state.z) + state.airHeight * 0.4;
   const forwardCurve = courseCenter(state.z - 5) - courseCenter(state.z);
   const backCurve = courseCenter(state.z + 12) - courseCenter(state.z);
+  const targetFov = 62 + Math.min(state.speed * 0.2, 5);
+  camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 2.4, delta);
+  camera.updateProjectionMatrix();
   cameraTarget.set(state.x + forwardCurve * 0.35, height + 0.9, state.z - 4.2);
   cameraPosition.set(
     state.x + backCurve * 0.55 + 3.2,
