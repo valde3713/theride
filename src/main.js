@@ -1,9 +1,74 @@
 import * as THREE from "three";
 import "./style.css";
 
+const TRACKS = [
+  {
+    id: "bakke",
+    name: "Bakkedalen",
+    level: "BEGYNDER",
+    details: "En bred, rolig tur med bløde sving.",
+    length: 125,
+    turns: 1.45,
+    curve: 7,
+    laneHalfWidth: 19,
+    treeSpacing: 14,
+    hazardSpacing: 30,
+    flagSpacing: 21,
+    maxSpeed: 14,
+    snowflakes: 12,
+    drop: 8,
+    rolling: 0.45,
+    steering: 1.5,
+    acceleration: 0.65,
+    braking: 8,
+  },
+  {
+    id: "skov",
+    name: "Skovslalomet",
+    level: "ØVET",
+    details: "Snoede passager mellem tætte grantræer.",
+    length: 170,
+    turns: 2.15,
+    curve: 10,
+    laneHalfWidth: 15,
+    treeSpacing: 10,
+    hazardSpacing: 22,
+    flagSpacing: 24,
+    maxSpeed: 18,
+    snowflakes: 15,
+    drop: 10.5,
+    rolling: 0.9,
+    steering: 1.35,
+    acceleration: 0.8,
+    braking: 8.4,
+  },
+  {
+    id: "fjeld",
+    name: "Fjeldfaldet",
+    level: "EKSPERT",
+    details: "Den lange, hurtige rute med skarpe sving.",
+    length: 215,
+    turns: 3,
+    curve: 13,
+    laneHalfWidth: 12.5,
+    treeSpacing: 7.5,
+    hazardSpacing: 15,
+    flagSpacing: 26,
+    maxSpeed: 21,
+    snowflakes: 18,
+    drop: 13,
+    rolling: 1.5,
+    steering: 1.1,
+    acceleration: 1,
+    braking: 8.8,
+  },
+];
+const requestedTrack = new URLSearchParams(window.location.search).get("track");
+const activeTrack = TRACKS.find((track) => track.id === requestedTrack) ?? TRACKS[0];
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#b7dff5");
-scene.fog = new THREE.Fog("#c9e8f7", 65, 205);
+scene.fog = new THREE.Fog("#c9e8f7", 65, activeTrack.length + 45);
 
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 320);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -48,8 +113,8 @@ const mat = {
 
 const clamp = THREE.MathUtils.clamp;
 const smooth = (t) => t * t * (3 - 2 * t);
-const COURSE_END_Z = -180;
-const COURSE_LENGTH = 168;
+const COURSE_END_Z = -12 - activeTrack.length;
+const COURSE_LENGTH = activeTrack.length;
 
 function courseProgress(z) {
   return clamp((-z - 12) / COURSE_LENGTH, 0, 1);
@@ -57,20 +122,24 @@ function courseProgress(z) {
 
 function courseCenter(z) {
   const progress = courseProgress(z);
-  return Math.sin(progress * Math.PI * 4.8) * 10
-    + Math.sin(progress * Math.PI * 10.4) * 3.2;
+  return Math.sin(progress * Math.PI * 2 * activeTrack.turns) * activeTrack.curve
+    + Math.sin(progress * Math.PI * 4.4 * activeTrack.turns) * activeTrack.curve * 0.24;
 }
 
 function groundHeight(z) {
   const progress = courseProgress(z);
-  const rollingHills = Math.sin(progress * Math.PI * 10)
-    * 0.9 * Math.sin(progress * Math.PI);
-  return 10.5 * (1 - smooth(progress)) + rollingHills;
+  const rollingHills = Math.sin(progress * Math.PI * activeTrack.turns * 4)
+    * activeTrack.rolling * Math.sin(progress * Math.PI);
+  return activeTrack.drop * (1 - smooth(progress)) + rollingHills;
 }
 
 function surfaceHeight(x, z) {
   const distanceFromTrack = Math.abs(x - courseCenter(z));
-  const ridgeAmount = smooth(clamp((distanceFromTrack - 13) / 42, 0, 1));
+  const ridgeAmount = smooth(clamp(
+    (distanceFromTrack - activeTrack.laneHalfWidth) / 42,
+    0,
+    1,
+  ));
   const mountainRidge = ridgeAmount * (2.1 + 4 * Math.sin(z * 0.04 + x * 0.025) ** 2);
   const snowDrift = Math.sin(x * 0.09 + z * 0.035) * 0.22
     + Math.sin(x * 0.17 - z * 0.025) * 0.12;
@@ -79,9 +148,9 @@ function surfaceHeight(x, z) {
 
 function createTerrain() {
   const columns = 96;
-  const rows = 300;
+  const rows = Math.ceil((activeTrack.length + 52) * 1.35);
   const width = 160;
-  const depth = 220;
+  const depth = activeTrack.length + 52;
   const positions = [];
   const indices = [];
   const colors = [];
@@ -216,14 +285,23 @@ function makePine(x, z, size = 1) {
 }
 
 const obstacles = [];
-for (let index = 0, z = -19; z > COURSE_END_Z + 7; index += 1, z -= 8) {
+for (
+  let index = 0, z = -19;
+  z > COURSE_END_Z + 7;
+  index += 1, z -= activeTrack.treeSpacing
+) {
   const center = courseCenter(z);
   const offset = Math.sin(index * 1.7) * 1.3;
-  makePine(center - 15 + offset, z, 0.86 + (index % 3) * 0.12);
-  makePine(center + 15 - offset, z - 3.5, 0.9 + (index % 2) * 0.18);
+  const treeLine = activeTrack.laneHalfWidth + 1.7;
+  makePine(center - treeLine + offset, z, 0.86 + (index % 3) * 0.12);
+  makePine(center + treeLine - offset, z - 3.5, 0.9 + (index % 2) * 0.18);
 }
 
-for (let index = 0, z = -30; z > COURSE_END_Z; index += 1, z -= 14) {
+for (
+  let index = 0, z = -30;
+  z > COURSE_END_Z + 12;
+  index += 1, z -= activeTrack.hazardSpacing
+) {
   const side = index % 2 === 0 ? -1 : 1;
   const x = courseCenter(z) + side * (6 + (index % 3) * 1.4);
   makePine(x, z, 0.78);
@@ -231,7 +309,9 @@ for (let index = 0, z = -30; z > COURSE_END_Z; index += 1, z -= 14) {
 
 for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 17) {
   for (const side of [-1, 1]) {
-    const x = courseCenter(z) + side * (34 + Math.sin(index * 1.4) * 5);
+    const x = courseCenter(z) + side * (
+      activeTrack.laneHalfWidth + 19 + Math.sin(index * 1.4) * 5
+    );
     makePine(x, z, 1.2 + (index % 3) * 0.2);
   }
 }
@@ -250,16 +330,16 @@ function makeSnowflake(x, z) {
 }
 
 const snowflakes = [];
-for (let index = 0; index < 15; index += 1) {
-  const z = -20 - index * 10;
-  const x = courseCenter(z) + Math.sin(index * 1.8) * 5;
+for (let index = 0; index < activeTrack.snowflakes; index += 1) {
+  const z = -20 - index * ((activeTrack.length - 40) / (activeTrack.snowflakes - 1));
+  const x = courseCenter(z) + Math.sin(index * 1.8) * activeTrack.laneHalfWidth * 0.34;
   makeSnowflake(x, z);
 }
 
 const flags = [];
-for (let z = -28; z > COURSE_END_Z + 8; z -= 24) {
+for (let z = -28; z > COURSE_END_Z + 8; z -= activeTrack.flagSpacing) {
   for (const side of [-1, 1]) {
-    const x = courseCenter(z) + side * 16;
+    const x = courseCenter(z) + side * (activeTrack.laneHalfWidth + 2.5);
     const flag = new THREE.Group();
     const pole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.07, 2.1, 7),
@@ -337,11 +417,13 @@ for (let i = 0; i < 13; i += 1) {
 const keys = new Set();
 const state = {
   riding: false,
+  started: false,
   won: false,
   score: 0,
   x: -4.5,
   z: -8,
   speed: 0,
+  steering: 0,
   messageTimer: 0,
 };
 const cameraTarget = new THREE.Vector3();
@@ -351,10 +433,38 @@ let elapsed = 0;
 
 const messageElement = document.querySelector("#message");
 const scoreElement = document.querySelector("#score");
+const scoreTotalElement = document.querySelector("#score-total");
+const finalScoreTotalElement = document.querySelector("#final-score-total");
 const modeElement = document.querySelector("#mode");
 const progressElement = document.querySelector("#progress");
 const rideButton = document.querySelector("#ride-button");
 const winScreen = document.querySelector("#win-screen");
+const menuScreen = document.querySelector("#menu-screen");
+document.querySelector("#selected-track-name").textContent = activeTrack.name;
+scoreTotalElement.textContent = String(activeTrack.snowflakes);
+finalScoreTotalElement.textContent = String(activeTrack.snowflakes);
+document.querySelectorAll(".track-card").forEach((card) => {
+  const selected = card.dataset.track === activeTrack.id;
+  card.classList.toggle("selected", selected);
+  card.setAttribute("aria-pressed", String(selected));
+  card.addEventListener("click", () => {
+    if (card.dataset.track !== activeTrack.id) {
+      window.location.search = `?track=${card.dataset.track}`;
+    }
+  });
+});
+
+document.querySelector("#start-game").addEventListener("click", () => {
+  state.started = true;
+  menuScreen.classList.add("hidden");
+  setMessage(`${activeTrack.name} · Gå hen til kælkens, og tryk E.`);
+});
+
+function showMainMenu() {
+  restartGame();
+  state.started = false;
+  menuScreen.classList.remove("hidden");
+}
 
 function setMessage(text, seconds = 2.4) {
   messageElement.textContent = text;
@@ -366,7 +476,7 @@ function canBoard() {
 }
 
 function toggleRide() {
-  if (state.won) return;
+  if (!state.started || state.won) return;
   if (state.riding) {
     state.riding = false;
     state.x = sled.position.x;
@@ -390,9 +500,11 @@ function toggleRide() {
 
 function restartGame() {
   state.riding = false;
+  state.started = true;
   state.won = false;
   state.score = 0;
   state.speed = 0;
+  state.steering = 0;
   state.x = -4.5;
   state.z = -8;
   player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
@@ -409,6 +521,7 @@ function restartGame() {
   rideButton.textContent = "Sæt dig på kælk · E";
   rideButton.classList.remove("ready");
   winScreen.classList.add("hidden");
+  menuScreen.classList.add("hidden");
   setMessage("Gå hen til kælkens, og tryk E for at kælke.");
 }
 
@@ -435,6 +548,8 @@ document.querySelectorAll("[data-key]").forEach((button) => {
 });
 rideButton.addEventListener("click", toggleRide);
 document.querySelector("#restart").addEventListener("click", restartGame);
+document.querySelector("#menu-from-win").addEventListener("click", showMainMenu);
+document.querySelector("#main-menu-button").addEventListener("click", showMainMenu);
 
 function collectSnowflakes() {
   for (const flake of snowflakes) {
@@ -491,36 +606,52 @@ function updateRiding(delta) {
   const brake = keys.has("KeyS") || keys.has("ArrowDown");
   const push = keys.has("KeyW") || keys.has("ArrowUp");
 
-  state.speed = clamp(state.speed + 3.8 * delta, 0, 22);
-  if (push) state.speed = clamp(state.speed + 4.5 * delta, 0, 22);
-  if (brake) state.speed = Math.max(1.6, state.speed - 8 * delta);
+  const slope = clamp(
+    (surfaceHeight(state.x, state.z + 1) - surfaceHeight(state.x, state.z - 1)) * 3,
+    -1.5,
+    2.8,
+  );
+  state.speed = clamp(
+    state.speed + (activeTrack.acceleration + slope * 0.45) * delta,
+    0,
+    activeTrack.maxSpeed,
+  );
+  if (push) state.speed = clamp(state.speed + 1.4 * delta, 0, activeTrack.maxSpeed);
+  if (brake) state.speed = Math.max(0.35, state.speed - activeTrack.braking * delta);
+  else state.speed = Math.max(0, state.speed - 0.08 * delta);
 
-  const steering = Number(right) - Number(left);
+  const steeringInput = Number(right) - Number(left);
+  state.steering = THREE.MathUtils.damp(state.steering, steeringInput, 5, delta);
   const previousCenter = courseCenter(state.z);
   state.z -= state.speed * delta;
   const nextCenter = courseCenter(state.z);
   state.x += nextCenter - previousCenter;
-  state.x += steering * (2.8 + state.speed * 0.25) * delta;
-  state.x = clamp(state.x, nextCenter - 22, nextCenter + 22);
+  state.x += state.steering * (1.8 + state.speed * 0.13) * activeTrack.steering * delta;
+  if (steeringInput === 0) {
+    state.x += (nextCenter - state.x) * delta * 0.12;
+  }
+  const laneLimit = activeTrack.laneHalfWidth + 5;
+  state.x = clamp(state.x, nextCenter - laneLimit, nextCenter + laneLimit);
   sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   const courseTurn = courseCenter(state.z - 2) - courseCenter(state.z);
-  sled.rotation.y = -Math.atan2(courseTurn, 2) - steering * 0.14;
-  sled.rotation.z = -steering * Math.min(state.speed * 0.008, 0.18);
+  sled.rotation.y = -Math.atan2(courseTurn, 2) - state.steering * 0.1;
+  sled.rotation.z = -state.steering * Math.min(state.speed * 0.006, 0.14);
 
   for (const obstacle of obstacles) {
     const distance = Math.hypot(state.x - obstacle.x, state.z - obstacle.z);
     if (distance < obstacle.radius + 0.55) {
-      state.speed *= 0.76;
+      state.speed *= 0.82;
       state.x = clamp(
-        state.x + (state.x < obstacle.x ? -1 : 1) * 0.22,
-        nextCenter - 22,
-        nextCenter + 22,
+        state.x + (state.x < obstacle.x ? -1 : 1) * 0.55,
+        nextCenter - laneLimit,
+        nextCenter + laneLimit,
       );
-      setMessage("Av! Pas på træerne, og hold balancen.", 1.2);
+      setMessage("Pas på træerne — styr blødt udenom.", 1.2);
       break;
     }
   }
 
+  sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   collectSnowflakes();
   player.position.set(state.x, surfaceHeight(state.x, state.z), state.z);
   modeElement.textContent = `PÅ KÆLKEN · ${Math.round(state.speed * 3.6)} km/t`;
@@ -552,7 +683,7 @@ function updateCamera(delta) {
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.04);
   elapsed += delta;
-  if (!state.won) {
+  if (state.started && !state.won) {
     if (state.messageTimer > 0) state.messageTimer -= delta;
     if (state.riding) updateRiding(delta);
     else updateWalking(delta);

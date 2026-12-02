@@ -15,13 +15,14 @@
         </div>
         <div class="score-card">
           <span class="eyebrow">SNEFNUG</span>
-          <strong><span id="score">0</span><span class="score-total"> / 15</span></strong>
+          <strong><span id="score">0</span><span class="score-total"> / <span id="score-total">15</span></span></strong>
         </div>
         <p id="message">Gå hen til kælkens, og tryk E for at kælke.</p>
         <div class="progress-track" aria-label="Fremskridt ned ad bakken">
           <span id="progress"></span>
         </div>
         <span id="mode">TIL FODS</span>
+        <button id="main-menu-button" type="button">BANER</button>
       </div>
 
       <div id="controls-help">
@@ -40,12 +41,56 @@
       </div>
       <button id="ride-button" type="button">Sæt dig på kælk · E</button>
 
+      <section id="menu-screen" aria-label="Hovedmenu">
+        <div class="menu-panel">
+          <div class="menu-heading">
+            <span class="eyebrow">ET VINTEREVENTYR I 3D</span>
+            <h2>The Ride</h2>
+            <p>Vælg en bakke, find kælkens, og tag turen hele vejen ned.</p>
+          </div>
+          <div class="track-heading">
+            <div>
+              <span class="eyebrow">VÆLG DIN RUTE</span>
+              <h3 id="selected-track-name">Bakkedalen</h3>
+            </div>
+            <span class="track-count">3 BANER</span>
+          </div>
+          <div class="track-grid">
+            <button class="track-card" type="button" data-track="bakke">
+              <span class="track-level">BEGYNDER</span>
+              <strong>Bakkedalen</strong>
+              <span class="track-description">En bred, rolig tur med bløde sving.</span>
+              <span class="track-meta">125 m · 12 snefnug</span>
+            </button>
+            <button class="track-card" type="button" data-track="skov">
+              <span class="track-level">ØVET</span>
+              <strong>Skovslalomet</strong>
+              <span class="track-description">Snoede passager mellem tætte grantræer.</span>
+              <span class="track-meta">170 m · 15 snefnug</span>
+            </button>
+            <button class="track-card" type="button" data-track="fjeld">
+              <span class="track-level">EKSPERT</span>
+              <strong>Fjeldfaldet</strong>
+              <span class="track-description">Den lange, hurtige rute med skarpe sving.</span>
+              <span class="track-meta">215 m · 18 snefnug</span>
+            </button>
+          </div>
+          <div class="menu-footer">
+            <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> gå og styr
+              <span>·</span> <kbd>E</kbd> på/af kælk
+              <span>·</span> <kbd>W</kbd> fart <kbd>S</kbd> brems</p>
+            <button id="start-game" type="button">Start turen <span>→</span></button>
+          </div>
+        </div>
+      </section>
+
       <div id="win-screen" class="hidden">
         <div class="win-card">
           <span class="eyebrow">SIKKE EN TUR!</span>
           <h2>Du kom hele vejen ned.</h2>
-          <p>Du samlede <strong id="final-score">0</strong> af 15 snefnug.</p>
+          <p>Du samlede <strong id="final-score">0</strong> af <strong id="final-score-total">15</strong> snefnug.</p>
           <button id="restart" type="button">Kør en tur mere</button>
+          <button id="menu-from-win" type="button">Vælg en anden bane</button>
         </div>
       </div>
       <div id="loading">Finder kælk og vanter frem…</div>
