@@ -383,6 +383,33 @@ function makeRider() {
 
 sled.add(makeRider());
 
+function makeRacerSled(sledColor, coatColor) {
+  const racer = sled.clone(true);
+  const runnerMaterial = new THREE.MeshStandardMaterial({
+    color: sledColor,
+    roughness: 0.42,
+    metalness: 0.16,
+  });
+  const coatMaterial = new THREE.MeshStandardMaterial({ color: coatColor, roughness: 0.54 });
+  racer.userData.customMaterials = [runnerMaterial, coatMaterial];
+  racer.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    if (object.material === mat.runner) object.material = runnerMaterial;
+    if (object.material === mat.coat) object.material = coatMaterial;
+  });
+  return racer;
+}
+
+const aiRacers = [
+  { lane: -2.6, pace: 0.84, color: "#3d78c5", coat: "#60a9e8", phase: 0 },
+  { lane: 2.6, pace: 0.96, color: "#c56a32", coat: "#f08c56", phase: Math.PI },
+].map((racer) => {
+  const group = makeRacerSled(racer.color, racer.coat);
+  group.visible = false;
+  scene.add(group);
+  return { ...racer, group, x: 0, z: -10, speed: 0, finished: false };
+});
+
 function makePine(x, z, size = 1) {
   const tree = new THREE.Group();
   const trunk = new THREE.Mesh(
@@ -625,7 +652,16 @@ const state = {
   steering: 0,
   lateralVelocity: 0,
   messageTimer: 0,
+  aiRace: false,
+  onlineRace: false,
 };
+const playerSessionId = globalThis.crypto?.randomUUID?.()
+  ?? `player-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+let isGuest = false;
+let multiplayerChannel = null;
+let multiplayerMode = null;
+let lastOnlineBroadcast = 0;
+const remotePlayers = new Map();
 const cameraTarget = new THREE.Vector3();
 const cameraPosition = new THREE.Vector3();
 const clock = new THREE.Clock();
@@ -662,14 +698,28 @@ const graphicsQuality = document.querySelector("#graphics-quality");
 const controlLayout = document.querySelector("#control-layout");
 const languageSelect = document.querySelector("#language-select");
 const authLanguageSelect = document.querySelector("#auth-language-select");
+const accountLabel = document.querySelector("#account-label");
+const accountEmail = document.querySelector("#account-email");
+const onlineActions = document.querySelector("#online-actions");
+const onlineLoginNote = document.querySelector("#multiplayer-login-note");
+const onlineLobby = document.querySelector("#online-lobby");
+const onlineStatus = document.querySelector("#multiplayer-status");
+const roomCodeRow = document.querySelector("#room-code-row");
+const raceResult = document.querySelector("#race-result");
 let authUser = null;
 let authMode = "login";
 let currentMessage = { key: "hud.chooseCourse", values: {}, seconds: 2.4 };
 let currentAuthMessage = null;
+let currentOnlineMessage = null;
 
 function setAuthMessage(key, values = {}) {
   currentAuthMessage = { key, values };
   authMessage.textContent = translate(key, values);
+}
+
+function setOnlineMessage(key, values = {}) {
+  currentOnlineMessage = { key, values };
+  onlineStatus.textContent = translate(key, values);
 }
 
 function getAuthErrorMessage(error) {
@@ -684,7 +734,218 @@ function getAuthErrorMessage(error) {
   if (typeof code === "string" && Object.hasOwn(errorKeys, code)) {
     return translate(errorKeys[code]);
   }
-  return error instanceof Error ? error.message : translate("message.tryAgain");
+  return error instanceof Error
+    ? error.message
+    : typeof error === "string"
+      ? error
+      : translate("message.tryAgain");
+}
+
+function getPlayerName() {
+  const displayName = authUser?.user_metadata?.display_name;
+  return isGuest
+    ? translate("account.guest")
+    : typeof displayName === "string" && displayName.trim()
+      ? displayName.trim().slice(0, 24)
+      : authUser?.email?.split("@")[0]?.slice(0, 24) ?? translate("account.defaultName");
+}
+
+function updateRemotePlayer(payload) {
+  if (!payload || typeof payload !== "object") return;
+  const { playerId, trackId } = payload;
+  if (
+    typeof playerId !== "string"
+    || playerId === playerSessionId
+    || trackId !== activeTrack.id
+    || !Number.isFinite(payload.x)
+    || !Number.isFinite(payload.z)
+  ) return;
+
+  let remote = remotePlayers.get(playerId);
+  if (!remote) {
+    const palette = ["#4c86ca", "#d27a3c", "#7056b8", "#3b9b7c"];
+    let hash = 0;
+    for (const character of playerId) hash = (hash * 31 + character.charCodeAt(0)) | 0;
+    const color = palette[(hash >>> 0) % palette.length];
+    const group = makeRacerSled(color, color);
+    scene.add(group);
+    remote = { group, target: new THREE.Vector3(), rotation: 0 };
+    remotePlayers.set(playerId, remote);
+  }
+
+  remote.target.set(
+    clamp(payload.x, -50, 50),
+    clamp(Number.isFinite(payload.airHeight) ? payload.airHeight : 0, 0, 20),
+    clamp(payload.z, COURSE_END_Z - 20, 2),
+  );
+  remote.rotation = clamp(Number.isFinite(payload.rotation) ? payload.rotation : 0, -Math.PI * 8, Math.PI * 8);
+}
+
+function clearRemotePlayers() {
+  for (const { group } of remotePlayers.values()) {
+    group.removeFromParent();
+    group.userData.customMaterials?.forEach((material) => material.dispose());
+  }
+  remotePlayers.clear();
+}
+
+function updatePresencePlayers() {
+  if (!multiplayerChannel) return;
+  const presence = multiplayerChannel.presenceState();
+  const activeIds = new Set();
+  let count = 0;
+  for (const entries of Object.values(presence)) {
+    for (const entry of entries) {
+      count += 1;
+      if (typeof entry.playerId !== "string" || entry.playerId === playerSessionId) continue;
+      activeIds.add(entry.playerId);
+      updateRemotePlayer(entry);
+    }
+  }
+  for (const playerId of remotePlayers.keys()) {
+    if (!activeIds.has(playerId)) {
+      const { group } = remotePlayers.get(playerId);
+      group.removeFromParent();
+      group.userData.customMaterials?.forEach((material) => material.dispose());
+      remotePlayers.delete(playerId);
+    }
+  }
+  if (multiplayerMode === "public") {
+    setOnlineMessage("online.publicReady", {
+      players: Math.max(1, count),
+    });
+  }
+}
+
+function showOnlineError(error) {
+  setOnlineMessage("online.error", {
+    error: getAuthErrorMessage(error),
+  });
+  onlineActions.classList.toggle("hidden", !authUser);
+  onlineLobby.classList.remove("hidden");
+}
+
+function getOnlinePayload() {
+  return {
+    playerId: playerSessionId,
+    name: getPlayerName(),
+    trackId: activeTrack.id,
+    x: state.x,
+    z: state.z,
+    airHeight: state.airHeight,
+    rotation: sled.rotation.y,
+  };
+}
+
+async function leaveOnlineGame() {
+  const channel = multiplayerChannel;
+  multiplayerChannel = null;
+  multiplayerMode = null;
+  state.onlineRace = false;
+  try {
+    if (channel && supabase) {
+      const result = await supabase.removeChannel(channel);
+      if (result !== "ok") {
+        console.warn("Could not cleanly leave the online room:", result);
+        setOnlineMessage("online.error", { error: result });
+      }
+    }
+  } catch (error) {
+    console.error("Could not leave the online room:", error);
+    setOnlineMessage("online.error", {
+      error: getAuthErrorMessage(error),
+    });
+  } finally {
+    clearRemotePlayers();
+    onlineActions.classList.toggle("hidden", !authUser);
+    onlineLobby.classList.add("hidden");
+    roomCodeRow.classList.add("hidden");
+  }
+}
+
+async function joinOnlineGame(topic, mode, roomCode = "") {
+  if (!supabase || !authUser) {
+    setOnlineMessage("online.loginRequired");
+    return;
+  }
+  if (multiplayerChannel) await leaveOnlineGame();
+  multiplayerMode = mode;
+  setOnlineMessage("online.connecting");
+  onlineActions.classList.add("hidden");
+  onlineLobby.classList.remove("hidden");
+  roomCodeRow.classList.toggle("hidden", !roomCode);
+  document.querySelector("#room-code").textContent = roomCode;
+
+  const channel = supabase.channel(topic, {
+    config: {
+      broadcast: { self: false },
+      presence: { key: playerSessionId },
+    },
+  });
+  multiplayerChannel = channel;
+  channel
+    .on("presence", { event: "sync" }, updatePresencePlayers)
+    .on("broadcast", { event: "player-state" }, ({ payload }) => {
+      updateRemotePlayer(payload);
+    })
+    .on("broadcast", { event: "race-start" }, ({ payload }) => {
+      if (payload?.trackId === activeTrack.id && (!state.started || state.won)) {
+        restartGame({ online: true });
+      }
+    })
+    .subscribe(async (status) => {
+      if (multiplayerChannel !== channel) return;
+      if (status === "SUBSCRIBED") {
+        try {
+          const result = await channel.track(getOnlinePayload());
+          if (result !== "ok") {
+            await leaveOnlineGame();
+            showOnlineError(result);
+            return;
+          }
+        } catch (error) {
+          await leaveOnlineGame();
+          showOnlineError(error);
+          return;
+        }
+        setOnlineMessage(
+          mode === "public" ? "online.publicReady" : roomCode ? "online.privateReady" : "online.privateJoined",
+          { players: 1 },
+        );
+        updatePresencePlayers();
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        showOnlineError(status);
+      }
+    });
+}
+
+function makeRoomCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(8);
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error("Secure random numbers are unavailable in this browser.");
+  }
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+}
+
+async function startOnlineRace() {
+  if (!multiplayerChannel) return;
+  try {
+    const result = await multiplayerChannel.send({
+      type: "broadcast",
+      event: "race-start",
+      payload: { trackId: activeTrack.id },
+    });
+    if (result !== "ok") {
+      showOnlineError(result);
+      return;
+    }
+  } catch (error) {
+    showOnlineError(error);
+    return;
+  }
+  restartGame({ online: true });
 }
 
 document.querySelector("#selected-track-name").textContent = activeTrack.name;
@@ -702,23 +963,35 @@ document.querySelectorAll(".track-card").forEach((card) => {
 });
 
 function updateAuthPanel(user) {
+  if (user) isGuest = false;
   authUser = user;
-  const signedIn = Boolean(user);
-  authPanel.classList.toggle("hidden", signedIn);
-  trackSelectPanel.classList.toggle("hidden", !signedIn);
-  if (user) {
-    const displayName = user.user_metadata?.display_name;
+  const canPlay = Boolean(user) || isGuest;
+  authPanel.classList.toggle("hidden", canPlay);
+  trackSelectPanel.classList.toggle("hidden", !canPlay);
+  onlineActions.classList.toggle("hidden", !user);
+  onlineLoginNote.classList.toggle("hidden", Boolean(user));
+  document.querySelector("#username-form").classList.toggle("hidden", isGuest);
+  accountLabel.textContent = translate(isGuest ? "account.playingAs" : "account.loggedIn");
+  accountEmail.hidden = isGuest || !user?.email;
+  document.querySelector("#sign-out").textContent =
+    translate(isGuest ? "account.guestLogout" : "account.logout");
+  if (canPlay) {
+    const displayName = user?.user_metadata?.display_name;
     document.querySelector("#account-name").textContent =
-      typeof displayName === "string" && displayName.trim()
+      isGuest
+        ? translate("account.guest")
+        : typeof displayName === "string" && displayName.trim()
         ? displayName
         : user.email?.split("@")[0] ?? translate("account.defaultName");
-    document.querySelector("#account-email").textContent = user.email ?? "";
+    accountEmail.textContent = user?.email ?? "";
     if (document.activeElement !== displayNameInput) {
       displayNameInput.value = typeof displayName === "string"
         ? displayName
-        : user.email?.split("@")[0] ?? "";
+        : user?.email?.split("@")[0] ?? "";
     }
   } else {
+    if (multiplayerChannel) void leaveOnlineGame();
+    resetAiRacers(false);
     state.started = false;
     state.paused = false;
     state.won = false;
@@ -810,6 +1083,9 @@ function applyLanguage() {
   authToggle.textContent = translate(
     authMode === "signup" ? "auth.toggleLogin" : "auth.toggleSignup",
   );
+  accountLabel.textContent = translate(isGuest ? "account.playingAs" : "account.loggedIn");
+  document.querySelector("#sign-out").textContent =
+    translate(isGuest ? "account.guestLogout" : "account.logout");
   volumeValue.value = `${gameSettings.volume}%`;
   musicValue.value = `${gameSettings.musicVolume}%`;
   updateControlLabels();
@@ -824,6 +1100,14 @@ function applyLanguage() {
   if (currentAuthMessage) {
     authMessage.textContent = translate(currentAuthMessage.key, currentAuthMessage.values);
   }
+  if (currentOnlineMessage) {
+    onlineStatus.textContent = translate(currentOnlineMessage.key, currentOnlineMessage.values);
+  }
+  if (state.aiRace && state.won) {
+    raceResult.textContent = translate(
+      aiRacers.some((opponent) => opponent.finished) ? "win.aiWinner" : "win.playerWinner",
+    );
+  }
   if (!trickStatusElement.classList.contains("hidden")) {
     trickStatusElement.textContent = getTrickStatusText();
   }
@@ -831,7 +1115,7 @@ function applyLanguage() {
 }
 
 function showSettings() {
-  if (!authUser) return;
+  if (!authUser && !isGuest) return;
   trackSelectPanel.classList.add("hidden");
   settingsPanel.classList.remove("hidden");
 }
@@ -977,8 +1261,15 @@ document.querySelector("#username-form").addEventListener("submit", async (event
 });
 
 document.querySelector("#sign-out").addEventListener("click", async () => {
+  if (isGuest) {
+    isGuest = false;
+    await leaveOnlineGame();
+    updateAuthPanel(null);
+    return;
+  }
   if (!supabase) return;
   try {
+    await leaveOnlineGame();
     const { error } = await supabase.auth.signOut();
     if (error) setAuthMessage("logout.error", { error: getAuthErrorMessage(error) });
   } catch (error) {
@@ -986,6 +1277,58 @@ document.querySelector("#sign-out").addEventListener("click", async () => {
       error: getAuthErrorMessage(error),
     });
   }
+});
+
+document.querySelector("#play-as-guest").addEventListener("click", () => {
+  isGuest = true;
+  currentAuthMessage = null;
+  authMessage.textContent = "";
+  updateAuthPanel(null);
+});
+
+document.querySelector("#join-public-game").addEventListener("click", () => {
+  void joinOnlineGame(`the-ride:public:${activeTrack.id}`, "public").catch(showOnlineError);
+});
+
+document.querySelector("#create-private-game").addEventListener("click", () => {
+  try {
+    const roomCode = makeRoomCode();
+    void joinOnlineGame(
+      `the-ride:private:${roomCode}:${activeTrack.id}`,
+      "private",
+      roomCode,
+    ).catch(showOnlineError);
+  } catch (error) {
+    setOnlineMessage("online.error", {
+      error: getAuthErrorMessage(error),
+    });
+    onlineLobby.classList.remove("hidden");
+  }
+});
+
+document.querySelector("#join-private-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const roomCode = document.querySelector("#room-code-input").value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{8}$/.test(roomCode)) return;
+  void joinOnlineGame(`the-ride:private:${roomCode}:${activeTrack.id}`, "private")
+    .catch(showOnlineError);
+});
+
+document.querySelector("#copy-room-code").addEventListener("click", async () => {
+  const roomCode = document.querySelector("#room-code").textContent;
+  try {
+    await navigator.clipboard.writeText(roomCode);
+    setOnlineMessage("online.codeCopied");
+  } catch {
+    setOnlineMessage("online.codeCopyError");
+  }
+});
+
+document.querySelector("#leave-online-game").addEventListener("click", () => {
+  void leaveOnlineGame();
+});
+document.querySelector("#start-online-game").addEventListener("click", () => {
+  void startOnlineRace();
 });
 
 function setMessage(key, values = {}, seconds = 2.4) {
@@ -1096,10 +1439,94 @@ function launchJump(power) {
   setMessage("message.jump", {}, 1.4);
 }
 
-function restartGame() {
+function resetAiRacers(enabled) {
+  for (const opponent of aiRacers) {
+    opponent.x = courseCenter(-10) + opponent.lane;
+    opponent.z = -10;
+    opponent.speed = 0;
+    opponent.finished = false;
+    opponent.group.visible = enabled;
+    opponent.group.position.set(
+      opponent.x,
+      surfaceHeight(opponent.x, opponent.z) + 0.03,
+      opponent.z,
+    );
+    opponent.group.rotation.set(0, 0, 0);
+  }
+}
+
+function updateAiRacers(delta) {
+  if (!state.aiRace) return;
+  for (const opponent of aiRacers) {
+    if (opponent.finished) continue;
+    const targetSpeed = activeTrack.maxSpeed * opponent.pace;
+    opponent.speed = Math.min(targetSpeed, opponent.speed + (4.8 + targetSpeed * 0.12) * delta);
+    opponent.z -= opponent.speed * delta;
+    opponent.x = courseCenter(opponent.z)
+      + opponent.lane
+      + Math.sin(elapsed * 1.2 + opponent.phase) * 0.55;
+    if (opponent.z <= COURSE_END_Z + 3) {
+      opponent.z = COURSE_END_Z + 3;
+      opponent.finished = true;
+    }
+    const slope = surfaceHeight(opponent.x, opponent.z + 1)
+      - surfaceHeight(opponent.x, opponent.z - 1);
+    opponent.group.position.set(
+      opponent.x,
+      surfaceHeight(opponent.x, opponent.z) + 0.03,
+      opponent.z,
+    );
+    opponent.group.rotation.set(-Math.atan2(slope, 2), 0, 0);
+    opponent.group.rotation.y = -Math.atan2(
+      courseCenter(opponent.z - 2) - courseCenter(opponent.z),
+      2,
+    );
+  }
+}
+
+function updateRemoteRacers(delta) {
+  for (const remote of remotePlayers.values()) {
+    const x = remote.target.x;
+    const z = remote.target.z;
+    remote.group.position.x = THREE.MathUtils.damp(remote.group.position.x, x, 12, delta);
+    remote.group.position.z = THREE.MathUtils.damp(remote.group.position.z, z, 12, delta);
+    remote.group.position.y = surfaceHeight(x, z) + 0.03 + remote.target.y;
+    remote.group.rotation.y = remote.rotation;
+  }
+}
+
+let onlineBroadcastPending = false;
+async function broadcastOnlineState() {
+  const channel = multiplayerChannel;
+  if (!channel || onlineBroadcastPending) return;
+  onlineBroadcastPending = true;
+  try {
+    const result = await channel.send({
+      type: "broadcast",
+      event: "player-state",
+      payload: getOnlinePayload(),
+    });
+    if (result !== "ok" && multiplayerChannel === channel) {
+      setOnlineMessage("online.error", { error: result });
+    }
+  } catch (error) {
+    if (multiplayerChannel === channel) {
+      setOnlineMessage("online.error", {
+        error: getAuthErrorMessage(error),
+      });
+    }
+  } finally {
+    onlineBroadcastPending = false;
+  }
+}
+
+function restartGame({ aiRace = false, online = false } = {}) {
+  if (!authUser && !isGuest) return;
   state.started = true;
   state.paused = false;
   state.won = false;
+  state.aiRace = aiRace;
+  state.onlineRace = online && Boolean(multiplayerChannel);
   state.jumpRequested = false;
   state.airborne = false;
   state.airHeight = 0;
@@ -1118,6 +1545,7 @@ function restartGame() {
   ramps.forEach((ramp) => { ramp.used = false; });
   sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   sled.rotation.set(0, 0, 0);
+  resetAiRacers(aiRace);
   snowflakes.forEach((flake) => {
     flake.collected = false;
     flake.group.visible = true;
@@ -1126,6 +1554,8 @@ function restartGame() {
   trickStatusElement.textContent = translate("hud.trickPoints", { points: 0 });
   trickStatusElement.classList.add("hidden");
   progressElement.style.width = "0%";
+  raceResult.textContent = "";
+  raceResult.classList.toggle("hidden", !aiRace);
   updateModeLabel();
   winScreen.classList.add("hidden");
   settingsPanel.classList.add("hidden");
@@ -1193,12 +1623,27 @@ document.querySelectorAll("[data-key]").forEach((button) => {
   button.addEventListener("pointercancel", () => keys.delete(code));
   button.addEventListener("lostpointercapture", () => keys.delete(code));
 });
-document.querySelector("#restart").addEventListener("click", restartGame);
+document.querySelector("#restart").addEventListener("click", () => {
+  if (state.onlineRace) {
+    void startOnlineRace();
+  } else {
+    restartGame({ aiRace: state.aiRace });
+  }
+});
 document.querySelector("#start-game").addEventListener("click", () => {
-  if (authUser) restartGame();
+  if (authUser || isGuest) {
+    if (multiplayerChannel) void leaveOnlineGame();
+    restartGame();
+  }
+});
+document.querySelector("#ai-race").addEventListener("click", () => {
+  if (authUser || isGuest) {
+    if (multiplayerChannel) void leaveOnlineGame();
+    restartGame({ aiRace: true });
+  }
 });
 function resumeGame() {
-  if (!authUser || !state.paused) return;
+  if ((!authUser && !isGuest) || !state.paused) return;
   state.started = true;
   state.paused = false;
   keys.clear();
@@ -1383,6 +1828,10 @@ function updateRiding(delta) {
     state.won = true;
     document.querySelector("#final-score").textContent = String(state.score);
     document.querySelector("#final-trick-score").textContent = String(state.trickPoints);
+    if (state.aiRace) {
+      const aiWon = aiRacers.some((opponent) => opponent.finished);
+      raceResult.textContent = translate(aiWon ? "win.aiWinner" : "win.playerWinner");
+    }
     winScreen.classList.remove("hidden");
     playChime([523, 659, 784]);
   }
@@ -1410,9 +1859,15 @@ function animate() {
   elapsed += delta;
   if (state.started && !state.won) {
     if (state.messageTimer > 0) state.messageTimer -= delta;
+    updateAiRacers(delta);
     updateRiding(delta);
+    if (state.onlineRace && elapsed - lastOnlineBroadcast >= 0.1) {
+      lastOnlineBroadcast = elapsed;
+      void broadcastOnlineState();
+    }
   }
 
+  updateRemoteRacers(delta);
   snowflakes.forEach((flake) => {
     if (flake.collected) return;
     flake.group.rotation.y += delta * 1.3;
