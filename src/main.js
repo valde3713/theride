@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createClient } from "@supabase/supabase-js";
+import { translations } from "./translations.js";
 import "./style.css";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -16,14 +17,24 @@ const QUALITY_PRESETS = {
 };
 
 function loadGameSettings() {
-  const defaults = { volume: 65, graphics: "medium", controls: "wasd" };
+  const defaults = {
+    volume: 65,
+    musicVolume: 30,
+    graphics: "medium",
+    controls: "wasd",
+    language: "da",
+  };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null");
     if (!saved || typeof saved !== "object") return defaults;
     return {
       volume: Number.isFinite(saved.volume) ? THREE.MathUtils.clamp(saved.volume, 0, 100) : defaults.volume,
+      musicVolume: Number.isFinite(saved.musicVolume)
+        ? THREE.MathUtils.clamp(saved.musicVolume, 0, 100)
+        : defaults.musicVolume,
       graphics: Object.hasOwn(QUALITY_PRESETS, saved.graphics) ? saved.graphics : defaults.graphics,
       controls: saved.controls === "arrows" ? "arrows" : defaults.controls,
+      language: saved.language === "en" ? "en" : defaults.language,
     };
   } catch {
     return defaults;
@@ -33,6 +44,13 @@ function loadGameSettings() {
 const gameSettings = loadGameSettings();
 let audioContext = null;
 let masterGain = null;
+let musicGain = null;
+let musicTimer = 0;
+
+function translate(key, values = {}) {
+  const phrase = translations[gameSettings.language]?.[key] ?? translations.da[key] ?? key;
+  return phrase.replace(/\{(\w+)\}/g, (_match, name) => String(values[name] ?? ""));
+}
 
 function saveGameSettings() {
   localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(gameSettings));
@@ -638,10 +656,36 @@ const displayNameInput = document.querySelector("#display-name-input");
 const usernameMessage = document.querySelector("#username-message");
 const volumeSlider = document.querySelector("#volume-slider");
 const volumeValue = document.querySelector("#volume-value");
+const musicSlider = document.querySelector("#music-slider");
+const musicValue = document.querySelector("#music-value");
 const graphicsQuality = document.querySelector("#graphics-quality");
 const controlLayout = document.querySelector("#control-layout");
+const languageSelect = document.querySelector("#language-select");
+const authLanguageSelect = document.querySelector("#auth-language-select");
 let authUser = null;
 let authMode = "login";
+let currentMessage = { key: "hud.chooseCourse", values: {}, seconds: 2.4 };
+let currentAuthMessage = null;
+
+function setAuthMessage(key, values = {}) {
+  currentAuthMessage = { key, values };
+  authMessage.textContent = translate(key, values);
+}
+
+function getAuthErrorMessage(error) {
+  const errorKeys = {
+    invalid_credentials: "auth.error.invalidCredentials",
+    email_not_confirmed: "auth.error.emailNotConfirmed",
+    user_already_exists: "auth.error.accountExists",
+    weak_password: "auth.error.weakPassword",
+    over_request_rate_limit: "auth.error.rateLimit",
+  };
+  const code = error && typeof error === "object" && "code" in error ? error.code : null;
+  if (typeof code === "string" && Object.hasOwn(errorKeys, code)) {
+    return translate(errorKeys[code]);
+  }
+  return error instanceof Error ? error.message : translate("message.tryAgain");
+}
 
 document.querySelector("#selected-track-name").textContent = activeTrack.name;
 scoreTotalElement.textContent = String(activeTrack.snowflakes);
@@ -667,7 +711,7 @@ function updateAuthPanel(user) {
     document.querySelector("#account-name").textContent =
       typeof displayName === "string" && displayName.trim()
         ? displayName
-        : user.email?.split("@")[0] ?? "Kælker";
+        : user.email?.split("@")[0] ?? translate("account.defaultName");
     document.querySelector("#account-email").textContent = user.email ?? "";
     if (document.activeElement !== displayNameInput) {
       displayNameInput.value = typeof displayName === "string"
@@ -679,7 +723,7 @@ function updateAuthPanel(user) {
     state.paused = false;
     state.won = false;
     document.querySelector("#resume-game").classList.add("hidden");
-    document.querySelector("#start-game").innerHTML = "Start turen <span>→</span>";
+    document.querySelector("#start-game-label").textContent = translate("menu.start");
     winScreen.classList.add("hidden");
     settingsPanel.classList.add("hidden");
     menuScreen.classList.remove("hidden");
@@ -688,16 +732,18 @@ function updateAuthPanel(user) {
 
 if (supabase) {
   supabase.auth.getSession().then(({ data, error }) => {
-    if (error) authMessage.textContent = `Kunne ikke hente login: ${error.message}`;
+    if (error) setAuthMessage("auth.loadingError", { error: getAuthErrorMessage(error) });
     updateAuthPanel(data.session?.user ?? null);
   }).catch((error) => {
-    authMessage.textContent = `Kunne ikke hente login: ${error instanceof Error ? error.message : "Prøv igen."}`;
+    setAuthMessage("auth.loadingError", {
+      error: getAuthErrorMessage(error),
+    });
   });
   supabase.auth.onAuthStateChange((_event, session) => {
     updateAuthPanel(session?.user ?? null);
   });
 } else {
-  authMessage.textContent = "Supabase er ikke konfigureret. Tilføj projektets public key for at logge ind.";
+  setAuthMessage("auth.configMissing");
   authEmail.disabled = true;
   authPassword.disabled = true;
   authUsername.disabled = true;
@@ -718,6 +764,72 @@ function updateControlLabels() {
   }
 }
 
+function updateModeLabel() {
+  if (!state.started && !state.paused) {
+    modeElement.textContent = translate("hud.ready");
+    return;
+  }
+  modeElement.textContent = translate("hud.riding", {
+    speed: Math.round(state.speed * 3.6),
+    airborne: state.airborne ? translate("hud.airborne") : "",
+  });
+}
+
+function getTrickStatusText() {
+  if (!state.airborne) return translate("hud.trickPoints", { points: state.trickPoints });
+  const flips = Math.floor(Math.abs(state.flipRotation) / (Math.PI * 2));
+  const spins = Math.floor(Math.abs(state.spinRotation) / (Math.PI * 2));
+  const tricks = [
+    flips > 0 ? `${translate("controls.backflip").toUpperCase()} ×${flips}` : "",
+    spins > 0 ? `${translate("controls.spin").toUpperCase()} ×${spins}` : "",
+  ].filter(Boolean);
+  return tricks.length
+    ? translate("message.trickStatus", { tricks: tricks.join(" · ") })
+    : translate("message.trickStatusAir");
+}
+
+function applyLanguage() {
+  document.documentElement.lang = gameSettings.language;
+  document.title = translate("page.title");
+  languageSelect.value = gameSettings.language;
+  authLanguageSelect.value = gameSettings.language;
+  document.querySelectorAll("[data-i18n]").forEach((element) => {
+    element.textContent = translate(element.dataset.i18n);
+  });
+  document.querySelectorAll("[data-i18n-aria]").forEach((element) => {
+    element.setAttribute("aria-label", translate(element.dataset.i18nAria));
+  });
+  document.querySelector("#selected-track-name").textContent =
+    translate(`track.${activeTrack.id}.name`);
+  document.querySelector("#start-game-label").textContent =
+    translate(state.paused ? "menu.newRide" : "menu.start");
+  authTitle.textContent = translate(authMode === "signup" ? "auth.signup" : "auth.login");
+  authSubmit.textContent = supabase && authSubmit.disabled
+    ? translate(authMode === "signup" ? "auth.creating" : "auth.loggingIn")
+    : translate(authMode === "signup" ? "auth.signup" : "auth.login");
+  authToggle.textContent = translate(
+    authMode === "signup" ? "auth.toggleLogin" : "auth.toggleSignup",
+  );
+  volumeValue.value = `${gameSettings.volume}%`;
+  musicValue.value = `${gameSettings.musicVolume}%`;
+  updateControlLabels();
+  updateModeLabel();
+  if (currentMessage.key === "message.start") {
+    currentMessage.values = {
+      track: translate(`track.${activeTrack.id}.name`),
+      controls: translate(gameSettings.controls === "arrows" ? "settings.arrows" : "settings.wasd"),
+    };
+  }
+  messageElement.textContent = translate(currentMessage.key, currentMessage.values);
+  if (currentAuthMessage) {
+    authMessage.textContent = translate(currentAuthMessage.key, currentAuthMessage.values);
+  }
+  if (!trickStatusElement.classList.contains("hidden")) {
+    trickStatusElement.textContent = getTrickStatusText();
+  }
+  usernameMessage.textContent = "";
+}
+
 function showSettings() {
   if (!authUser) return;
   trackSelectPanel.classList.add("hidden");
@@ -732,9 +844,14 @@ document.querySelector("#settings-back").addEventListener("click", () => {
 
 volumeSlider.value = String(gameSettings.volume);
 volumeValue.value = `${gameSettings.volume}%`;
+musicSlider.value = String(gameSettings.musicVolume);
+musicValue.value = `${gameSettings.musicVolume}%`;
 graphicsQuality.value = gameSettings.graphics;
 controlLayout.value = gameSettings.controls;
+languageSelect.value = gameSettings.language;
+authLanguageSelect.value = gameSettings.language;
 updateControlLabels();
+applyLanguage();
 
 volumeSlider.addEventListener("input", () => {
   gameSettings.volume = Number(volumeSlider.value);
@@ -742,6 +859,20 @@ volumeSlider.addEventListener("input", () => {
   if (masterGain && audioContext) {
     masterGain.gain.setTargetAtTime(gameSettings.volume / 100, audioContext.currentTime, 0.04);
   }
+  saveGameSettings();
+});
+
+musicSlider.addEventListener("input", () => {
+  gameSettings.musicVolume = Number(musicSlider.value);
+  musicValue.value = `${gameSettings.musicVolume}%`;
+  if (musicGain && audioContext) {
+    musicGain.gain.setTargetAtTime(
+      gameSettings.musicVolume / 100,
+      audioContext.currentTime,
+      0.12,
+    );
+  }
+  if (gameSettings.musicVolume > 0) startBackgroundMusic();
   saveGameSettings();
 });
 
@@ -757,15 +888,28 @@ controlLayout.addEventListener("change", () => {
   saveGameSettings();
 });
 
+function changeLanguage(event) {
+  gameSettings.language = event.currentTarget.value === "en" ? "en" : "da";
+  saveGameSettings();
+  applyLanguage();
+}
+
+languageSelect.addEventListener("change", changeLanguage);
+authLanguageSelect.addEventListener("change", changeLanguage);
+
+window.addEventListener("pointerdown", startBackgroundMusic, { once: true });
+window.addEventListener("keydown", startBackgroundMusic, { once: true });
+
 authToggle.addEventListener("click", () => {
   authMode = authMode === "login" ? "signup" : "login";
   const creatingAccount = authMode === "signup";
   authUsernameGroup.classList.toggle("hidden", !creatingAccount);
   authUsername.required = creatingAccount;
-  authTitle.textContent = creatingAccount ? "Opret konto" : "Log ind";
-  authSubmit.textContent = creatingAccount ? "Opret konto" : "Log ind";
-  authToggle.textContent = creatingAccount ? "Jeg har allerede en konto" : "Opret en konto";
+  authTitle.textContent = translate(creatingAccount ? "auth.signup" : "auth.login");
+  authSubmit.textContent = translate(creatingAccount ? "auth.signup" : "auth.login");
+  authToggle.textContent = translate(creatingAccount ? "auth.toggleLogin" : "auth.toggleSignup");
   authPassword.autocomplete = creatingAccount ? "new-password" : "current-password";
+  currentAuthMessage = null;
   authMessage.textContent = "";
 });
 
@@ -774,7 +918,7 @@ authForm.addEventListener("submit", async (event) => {
   if (!supabase) return;
 
   authSubmit.disabled = true;
-  authMessage.textContent = authMode === "signup" ? "Opretter konto…" : "Logger ind…";
+  setAuthMessage(authMode === "signup" ? "auth.creating" : "auth.loggingIn");
   try {
     const email = authEmail.value.trim();
     const password = authPassword.value;
@@ -791,16 +935,20 @@ authForm.addEventListener("submit", async (event) => {
       : await supabase.auth.signInWithPassword({ email, password });
 
     if (result.error) {
-      authMessage.textContent = result.error.message;
+      currentAuthMessage = null;
+      authMessage.textContent = getAuthErrorMessage(result.error);
     } else if (authMode === "signup" && !result.data.session) {
-      authMessage.textContent = "Konto oprettet. Tjek din e-mail for at bekræfte adressen.";
+      setAuthMessage("auth.emailConfirmation");
     } else {
-      authMessage.textContent = "Du er logget ind.";
+      setAuthMessage("auth.loggedIn");
     }
   } catch (error) {
-    authMessage.textContent = `Login fejlede: ${error instanceof Error ? error.message : "Prøv igen."}`;
+    setAuthMessage("auth.loginError", {
+      error: getAuthErrorMessage(error),
+    });
   } finally {
     authSubmit.disabled = false;
+    authSubmit.textContent = translate(authMode === "signup" ? "auth.signup" : "auth.login");
   }
 });
 
@@ -808,19 +956,23 @@ document.querySelector("#username-form").addEventListener("submit", async (event
   event.preventDefault();
   if (!supabase || !authUser) return;
   const username = displayNameInput.value.trim();
-  usernameMessage.textContent = "Gemmer brugernavn…";
+  usernameMessage.textContent = translate("username.saving");
   try {
     const { data, error } = await supabase.auth.updateUser({
       data: { display_name: username },
     });
     if (error) {
-      usernameMessage.textContent = `Kunne ikke gemme brugernavnet: ${error.message}`;
+      usernameMessage.textContent = translate("username.error", {
+        error: getAuthErrorMessage(error),
+      });
       return;
     }
     updateAuthPanel(data.user);
-    usernameMessage.textContent = "Brugernavn gemt.";
+    usernameMessage.textContent = translate("username.saved");
   } catch (error) {
-    usernameMessage.textContent = `Kunne ikke gemme brugernavnet: ${error instanceof Error ? error.message : "Prøv igen."}`;
+    usernameMessage.textContent = translate("username.error", {
+      error: getAuthErrorMessage(error),
+    });
   }
 });
 
@@ -828,14 +980,17 @@ document.querySelector("#sign-out").addEventListener("click", async () => {
   if (!supabase) return;
   try {
     const { error } = await supabase.auth.signOut();
-    if (error) authMessage.textContent = `Kunne ikke logge ud: ${error.message}`;
+    if (error) setAuthMessage("logout.error", { error: getAuthErrorMessage(error) });
   } catch (error) {
-    authMessage.textContent = `Kunne ikke logge ud: ${error instanceof Error ? error.message : "Prøv igen."}`;
+    setAuthMessage("logout.error", {
+      error: getAuthErrorMessage(error),
+    });
   }
 });
 
-function setMessage(text, seconds = 2.4) {
-  messageElement.textContent = text;
+function setMessage(key, values = {}, seconds = 2.4) {
+  currentMessage = { key, values, seconds };
+  messageElement.textContent = translate(key, values);
   state.messageTimer = seconds;
 }
 
@@ -872,6 +1027,63 @@ function playChime(frequencies) {
   });
 }
 
+function scheduleMusicNote(frequency, startAt, duration, volume, type = "sine") {
+  const oscillator = audioContext.createOscillator();
+  const envelope = audioContext.createGain();
+  oscillator.type = type;
+  oscillator.frequency.value = frequency;
+  envelope.gain.setValueAtTime(0.0001, startAt);
+  envelope.gain.linearRampToValueAtTime(volume, startAt + 0.12);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+  oscillator.connect(envelope);
+  envelope.connect(musicGain);
+  oscillator.start(startAt);
+  oscillator.stop(startAt + duration + 0.02);
+}
+
+const musicPhrases = [
+  [293.66, 392, 440, 587.33, 493.88, 440, 392, 329.63, 293.66, 392, 493.88, 440],
+  [392, 440, 587.33, 659.25, 587.33, 493.88, 440, 392, 329.63, 392, 440, 587.33],
+];
+const musicChords = [
+  [146.83, 220, 293.66],
+  [130.81, 196, 261.63],
+  [164.81, 246.94, 329.63],
+  [146.83, 220, 293.66],
+];
+let musicPhraseIndex = 0;
+
+function scheduleMusicPhrase() {
+  musicTimer = 0;
+  if (!audioContext || !musicGain || gameSettings.musicVolume === 0) return;
+  const now = audioContext.currentTime + 0.05;
+  const phrase = musicPhrases[musicPhraseIndex % musicPhrases.length];
+  const step = 0.44;
+  phrase.forEach((frequency, index) => {
+    scheduleMusicNote(frequency, now + index * step, 0.38, 0.045);
+  });
+  for (let chord = 0; chord < 3; chord += 1) {
+    const startAt = now + chord * step * 4;
+    musicChords[(musicPhraseIndex + chord) % musicChords.length].forEach((frequency) => {
+      scheduleMusicNote(frequency, startAt, step * 3.8, 0.012, "triangle");
+    });
+  }
+  musicPhraseIndex += 1;
+  musicTimer = window.setTimeout(scheduleMusicPhrase, phrase.length * step * 1000);
+}
+
+function startBackgroundMusic() {
+  if (typeof window.AudioContext !== "function" || gameSettings.musicVolume === 0) return;
+  startAudio();
+  if (!audioContext) return;
+  if (!musicGain) {
+    musicGain = audioContext.createGain();
+    musicGain.connect(audioContext.destination);
+  }
+  musicGain.gain.setTargetAtTime(gameSettings.musicVolume / 100, audioContext.currentTime, 0.12);
+  if (musicTimer === 0) scheduleMusicPhrase();
+}
+
 function launchJump(power) {
   state.airborne = true;
   state.airHeight = 0.06;
@@ -880,8 +1092,8 @@ function launchJump(power) {
   state.spinRotation = 0;
   state.airborneTrickPoints = 0;
   trickStatusElement.classList.remove("hidden");
-  trickStatusElement.textContent = "I LUFTEN · Q BACKFLIP · E SPIN";
-  setMessage("I luften! Hold Q for backflip eller E for spin.", 1.4);
+  trickStatusElement.textContent = translate("message.trickStatusAir");
+  setMessage("message.jump", {}, 1.4);
 }
 
 function restartGame() {
@@ -911,15 +1123,19 @@ function restartGame() {
     flake.group.visible = true;
   });
   scoreElement.textContent = "0";
-  trickStatusElement.textContent = "TRICKPOINT: 0";
+  trickStatusElement.textContent = translate("hud.trickPoints", { points: 0 });
   trickStatusElement.classList.add("hidden");
   progressElement.style.width = "0%";
-  modeElement.textContent = "PÅ KÆLKEN · 0 km/t";
+  updateModeLabel();
   winScreen.classList.add("hidden");
   settingsPanel.classList.add("hidden");
   menuScreen.classList.add("hidden");
   startAudio();
-  setMessage(`${activeTrack.name} · Styr med ${gameSettings.controls === "arrows" ? "piletasterne" : "A og D"}.`);
+  startBackgroundMusic();
+  setMessage("message.start", {
+    track: translate(`track.${activeTrack.id}.name`),
+    controls: translate(gameSettings.controls === "arrows" ? "settings.arrows" : "settings.wasd"),
+  });
 }
 
 function showMainMenu() {
@@ -931,9 +1147,8 @@ function showMainMenu() {
   winScreen.classList.add("hidden");
   settingsPanel.classList.add("hidden");
   document.querySelector("#resume-game").classList.toggle("hidden", !state.paused);
-  document.querySelector("#start-game").innerHTML = state.paused
-    ? "Start en ny tur <span>→</span>"
-    : "Start turen <span>→</span>";
+  document.querySelector("#start-game-label").textContent =
+    translate(state.paused ? "menu.newRide" : "menu.start");
   menuScreen.classList.remove("hidden");
 }
 
@@ -988,7 +1203,7 @@ function resumeGame() {
   state.paused = false;
   keys.clear();
   menuScreen.classList.add("hidden");
-  setMessage("Du er tilbage på bakken.");
+  setMessage("message.resume");
 }
 document.querySelector("#resume-game").addEventListener("click", resumeGame);
 document.querySelector("#menu-from-win").addEventListener("click", showMainMenu);
@@ -1003,7 +1218,7 @@ function collectSnowflakes() {
       state.score += 1;
       scoreElement.textContent = String(state.score);
       playChime([660]);
-      setMessage("Snefnug samlet! Pas på træerne foran dig.");
+      setMessage("message.snowflake");
     }
   }
 }
@@ -1092,11 +1307,13 @@ function updateRiding(delta) {
     if (earnedInAir > state.airborneTrickPoints) {
       state.airborneTrickPoints = earnedInAir;
       const trickNames = [
-        completedFlips > 0 ? `BACKFLIP ×${completedFlips}` : "",
-        completedSpins > 0 ? `SPIN ×${completedSpins}` : "",
+        completedFlips > 0 ? `${translate("controls.backflip").toUpperCase()} ×${completedFlips}` : "",
+        completedSpins > 0 ? `${translate("controls.spin").toUpperCase()} ×${completedSpins}` : "",
       ].filter(Boolean);
-      trickStatusElement.textContent = `I LUFTEN · ${trickNames.join(" · ")}`;
-      setMessage(`${trickNames.join(" + ")}! Land sikkert.`, 1.2);
+      trickStatusElement.textContent = translate("message.trickStatus", {
+        tricks: trickNames.join(" · "),
+      });
+      setMessage("message.trick", { tricks: trickNames.join(" + ") }, 1.2);
     }
 
     state.verticalVelocity -= 18 * delta;
@@ -1107,12 +1324,12 @@ function updateRiding(delta) {
       state.verticalVelocity = 0;
       if (state.airborneTrickPoints > 0) {
         state.trickPoints += state.airborneTrickPoints;
-        setMessage(`Trick landet! +${state.airborneTrickPoints} point.`);
+        setMessage("message.trickLanded", { points: state.airborneTrickPoints });
         playChime([784, 988]);
       } else {
-        setMessage("Hop landet. Hold Q for backflip eller E for spin.");
+        setMessage("message.jumpLanded");
       }
-      trickStatusElement.textContent = `TRICKPOINT: ${state.trickPoints}`;
+      trickStatusElement.textContent = translate("hud.trickPoints", { points: state.trickPoints });
       trickStatusElement.classList.toggle("hidden", state.trickPoints === 0);
       state.flipRotation = 0;
       state.spinRotation = 0;
@@ -1148,7 +1365,7 @@ function updateRiding(delta) {
         nextCenter + laneLimit,
       );
       state.lateralVelocity *= 0.25;
-      setMessage("Pas på forhindringen — styr blødt udenom.", 1.2);
+      setMessage("message.obstacle", {}, 1.2);
       break;
     }
   }
@@ -1159,7 +1376,7 @@ function updateRiding(delta) {
     state.z,
   );
   collectSnowflakes();
-  modeElement.textContent = `PÅ KÆLKEN · ${Math.round(state.speed * 3.6)} km/t${state.airborne ? " · I LUFTEN" : ""}`;
+  updateModeLabel();
   progressElement.style.width = `${Math.round(clamp((-state.z - 10) / (Math.abs(COURSE_END_Z) - 10), 0, 1) * 100)}%`;
 
   if (state.z < COURSE_END_Z + 3) {

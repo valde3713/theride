@@ -353,7 +353,8 @@ kbd {
   font-weight: 800;
 }
 
-#auth-form input {
+#auth-form input,
+#auth-form select {
   width: 100%;
   min-height: 42px;
   padding: 10px 12px;
@@ -364,7 +365,8 @@ kbd {
   color: #21475e;
 }
 
-#auth-form input:focus {
+#auth-form input:focus,
+#auth-form select:focus {
   border-color: #51b7a5;
   box-shadow: 0 0 0 3px rgb(81 183 165 / 14%);
 }
@@ -394,7 +396,8 @@ kbd {
 }
 
 #auth-form button:disabled,
-#auth-form input:disabled {
+#auth-form input:disabled,
+#auth-form select:disabled {
   cursor: not-allowed;
   opacity: 0.55;
 }
@@ -505,12 +508,14 @@ kbd {
   align-items: center;
 }
 
-#volume-slider {
+#volume-slider,
+#music-slider {
   width: 100%;
   accent-color: #1d9e86;
 }
 
-#volume-value {
+#volume-value,
+#music-value {
   min-width: 39px;
   color: #5e7d8e;
   font-size: 11px;
