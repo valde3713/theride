@@ -117,6 +117,15 @@ h1 {
   letter-spacing: 0.12em;
 }
 
+#trick-status {
+  display: block;
+  margin-top: 8px;
+  color: #c47b17;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
 #main-menu-button {
   position: absolute;
   bottom: 14px;
@@ -206,7 +215,8 @@ kbd {
   gap: 5px;
 }
 
-.d-pad button {
+.d-pad button,
+.trick-pad button {
   border: 1px solid rgb(255 255 255 / 70%);
   background: rgb(255 255 255 / 78%);
   color: #28536b;
@@ -218,9 +228,24 @@ kbd {
   user-select: none;
 }
 
-.d-pad button {
+.d-pad button,
+.trick-pad button {
   border-radius: 14px;
   font-size: 18px;
+}
+
+.trick-pad {
+  display: flex;
+  gap: 6px;
+  align-items: end;
+}
+
+.trick-pad button {
+  min-width: 53px;
+  height: 45px;
+  padding: 0 7px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
 }
 
 .d-pad button:first-child {
@@ -909,6 +934,17 @@ kbd {
   .d-pad {
     grid-template-columns: repeat(3, 42px);
     grid-template-rows: repeat(2, 42px);
+  }
+
+  .trick-pad {
+    gap: 4px;
+  }
+
+  .trick-pad button {
+    min-width: 43px;
+    height: 40px;
+    padding: 0 4px;
+    font-size: 9px;
   }
 
 }

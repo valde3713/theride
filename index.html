@@ -22,12 +22,14 @@
           <span id="progress"></span>
         </div>
         <span id="mode">KÆLKEN KLAR</span>
+        <span id="trick-status" class="hidden">TRICKPOINT: 0</span>
         <button id="main-menu-button" type="button">PAUSE</button>
       </div>
 
       <div id="controls-help">
         <span><kbd id="hud-steer-left">A</kbd><kbd id="hud-steer-right">D</kbd> styr</span>
         <span><kbd id="hud-push-key">W</kbd> fart <kbd id="hud-brake-key">S</kbd> brems</span>
+        <span><kbd>Space</kbd> hop <kbd>Q</kbd> backflip <kbd>E</kbd> spin</span>
       </div>
 
       <div id="touch-controls" aria-label="Styring">
@@ -36,6 +38,11 @@
           <button type="button" data-key="TouchLeft" aria-label="Venstre">◀</button>
           <button type="button" data-key="TouchDown" aria-label="Brems">▼</button>
           <button type="button" data-key="TouchRight" aria-label="Højre">▶</button>
+        </div>
+        <div class="trick-pad" aria-label="Hop og tricks">
+          <button type="button" data-key="TouchJump">HOP</button>
+          <button type="button" data-key="TouchFlip">FLIP</button>
+          <button type="button" data-key="TouchSpin">SPIN</button>
         </div>
       </div>
 
@@ -106,7 +113,8 @@
             </div>
             <div class="menu-footer">
               <p><kbd id="menu-steer-left">A</kbd><kbd id="menu-steer-right">D</kbd> styr
-                <span>·</span> <kbd id="menu-push-key">W</kbd> fart <kbd id="menu-brake-key">S</kbd> brems</p>
+                <span>·</span> <kbd id="menu-push-key">W</kbd> fart <kbd id="menu-brake-key">S</kbd> brems
+                <br /><kbd>Space</kbd> hop <kbd>Q</kbd> backflip <kbd>E</kbd> spin</p>
               <button id="resume-game" class="hidden" type="button">Fortsæt turen</button>
               <button id="start-game" type="button">Start turen <span>→</span></button>
             </div>
@@ -164,6 +172,7 @@
           <span class="eyebrow">SIKKE EN TUR!</span>
           <h2>Du kom hele vejen ned.</h2>
           <p>Du samlede <strong id="final-score">0</strong> af <strong id="final-score-total">15</strong> snefnug.</p>
+          <p>Trickpoint: <strong id="final-trick-score">0</strong></p>
           <button id="restart" type="button">Kør en tur mere</button>
           <button id="menu-from-win" type="button">Vælg en anden bane</button>
         </div>

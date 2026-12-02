@@ -157,6 +157,8 @@ const mat = {
   trim: new THREE.MeshStandardMaterial({ color: "#fff4df", roughness: 0.5 }),
   pine: new THREE.MeshStandardMaterial({ color: "#356d65", roughness: 0.9 }),
   pineLight: new THREE.MeshStandardMaterial({ color: "#4b8c7d", roughness: 0.9 }),
+  rock: new THREE.MeshStandardMaterial({ color: "#849aa4", roughness: 0.96 }),
+  ramp: new THREE.MeshStandardMaterial({ color: "#e8f5fb", roughness: 0.88 }),
   gold: new THREE.MeshStandardMaterial({
     color: "#ffd166",
     emissive: "#aa7300",
@@ -350,10 +352,61 @@ function makePine(x, z, size = 1) {
   }
   tree.position.set(x, surfaceHeight(x, z), z);
   scene.add(tree);
-  obstacles.push({ x, z, radius: 0.72 * size });
+  obstacles.push({ x, z, radius: 0.72 * size, height: 3.2 * size });
 }
 
 const obstacles = [];
+const ramps = [];
+
+function makeRock(x, z, size = 0.9) {
+  const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 1), mat.rock);
+  rock.scale.set(1.2, 0.82, 1);
+  rock.position.set(x, surfaceHeight(x, z) + size * 0.48, z);
+  rock.rotation.set(0.13, z * 0.1, 0.18);
+  rock.castShadow = true;
+  rock.receiveShadow = true;
+  scene.add(rock);
+  obstacles.push({ x, z, radius: size, height: size * 0.9 });
+}
+
+function makeSnowPile(x, z, size = 1.1) {
+  const pile = new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), mat.snowShade);
+  pile.scale.y = 0.58;
+  pile.position.set(x, surfaceHeight(x, z) + size * 0.42, z);
+  pile.castShadow = true;
+  pile.receiveShadow = true;
+  scene.add(pile);
+  obstacles.push({ x, z, radius: size * 0.88, height: size * 0.8 });
+}
+
+function makeLog(x, z) {
+  const log = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.28, 2.8, 8),
+    mat.wood,
+  );
+  log.rotation.z = Math.PI / 2;
+  log.position.set(x, surfaceHeight(x, z) + 0.25, z);
+  log.castShadow = true;
+  scene.add(log);
+  obstacles.push({ x, z, radius: 1.25, height: 0.5 });
+}
+
+function makeJumpRamp(x, z, side) {
+  const width = 5.2;
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(width, 0.55, 4.4), mat.ramp);
+  ramp.position.set(x, surfaceHeight(x, z) + 0.19, z);
+  ramp.rotation.x = 0.16;
+  ramp.castShadow = true;
+  ramp.receiveShadow = true;
+  scene.add(ramp);
+  ramps.push({ x, z, width, used: false });
+
+  const marker = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 5), mat.gold);
+  marker.position.set(x + side * (width * 0.58), surfaceHeight(x, z) + 1.3, z);
+  marker.castShadow = true;
+  scene.add(marker);
+}
+
 for (
   let index = 0, z = -19;
   z > COURSE_END_Z + 7;
@@ -367,13 +420,29 @@ for (
 }
 
 for (
+  let index = 0, z = -48;
+  z > COURSE_END_Z + 15;
+  index += 1, z -= Math.max(55, activeTrack.length * 0.28)
+) {
+  const side = index % 2 === 0 ? -1 : 1;
+  const x = courseCenter(z) + side * activeTrack.laneHalfWidth * 0.18;
+  makeJumpRamp(x, z, side);
+}
+
+for (
   let index = 0, z = -30;
   z > COURSE_END_Z + 12;
-  index += 1, z -= activeTrack.hazardSpacing
+  index += 1, z -= Math.max(10, activeTrack.hazardSpacing * 0.62)
 ) {
   const side = index % 2 === 0 ? -1 : 1;
   const x = courseCenter(z) + side * (6 + (index % 3) * 1.4);
-  makePine(x, z, 0.78);
+  const nearRamp = ramps.some((ramp) => (
+    Math.abs(ramp.z - z) < 6 && Math.abs(ramp.x - x) < ramp.width
+  ));
+  if (nearRamp) continue;
+  if (index % 3 === 0) makeRock(x, z, 0.8 + (index % 2) * 0.18);
+  else if (index % 3 === 1) makeSnowPile(x, z, 0.9 + (index % 2) * 0.2);
+  else makeLog(x, z);
 }
 
 for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 17) {
@@ -488,6 +557,14 @@ const state = {
   started: false,
   paused: false,
   won: false,
+  jumpRequested: false,
+  airborne: false,
+  airHeight: 0,
+  verticalVelocity: 0,
+  flipRotation: 0,
+  spinRotation: 0,
+  airborneTrickPoints: 0,
+  trickPoints: 0,
   score: 0,
   x: courseCenter(-10),
   z: -10,
@@ -505,6 +582,7 @@ const scoreElement = document.querySelector("#score");
 const scoreTotalElement = document.querySelector("#score-total");
 const finalScoreTotalElement = document.querySelector("#final-score-total");
 const modeElement = document.querySelector("#mode");
+const trickStatusElement = document.querySelector("#trick-status");
 const progressElement = document.querySelector("#progress");
 const winScreen = document.querySelector("#win-screen");
 const menuScreen = document.querySelector("#menu-screen");
@@ -758,16 +836,37 @@ function playChime(frequencies) {
   });
 }
 
+function launchJump(power) {
+  state.airborne = true;
+  state.airHeight = 0.06;
+  state.verticalVelocity = power;
+  state.flipRotation = 0;
+  state.spinRotation = 0;
+  state.airborneTrickPoints = 0;
+  trickStatusElement.classList.remove("hidden");
+  trickStatusElement.textContent = "I LUFTEN · Q BACKFLIP · E SPIN";
+  setMessage("I luften! Hold Q for backflip eller E for spin.", 1.4);
+}
+
 function restartGame() {
   state.started = true;
   state.paused = false;
   state.won = false;
+  state.jumpRequested = false;
+  state.airborne = false;
+  state.airHeight = 0;
+  state.verticalVelocity = 0;
+  state.flipRotation = 0;
+  state.spinRotation = 0;
+  state.airborneTrickPoints = 0;
+  state.trickPoints = 0;
   state.score = 0;
   state.speed = 0;
   state.steering = 0;
   state.x = courseCenter(-10);
   state.z = -10;
   keys.clear();
+  ramps.forEach((ramp) => { ramp.used = false; });
   sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   sled.rotation.set(0, 0, 0);
   snowflakes.forEach((flake) => {
@@ -775,6 +874,8 @@ function restartGame() {
     flake.group.visible = true;
   });
   scoreElement.textContent = "0";
+  trickStatusElement.textContent = "TRICKPOINT: 0";
+  trickStatusElement.classList.add("hidden");
   progressElement.style.width = "0%";
   modeElement.textContent = "PÅ KÆLKEN · 0 km/t";
   winScreen.classList.add("hidden");
@@ -787,6 +888,7 @@ function restartGame() {
 function showMainMenu() {
   state.paused = state.started && !state.won;
   state.started = false;
+  state.jumpRequested = false;
   state.won = false;
   keys.clear();
   winScreen.classList.add("hidden");
@@ -811,6 +913,11 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (event.target instanceof HTMLElement && event.target.matches("input, select, textarea, button")) return;
+  if (event.code === "Space") {
+    event.preventDefault();
+    if (state.started && !state.won && !event.repeat) state.jumpRequested = true;
+    return;
+  }
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
     event.preventDefault();
   }
@@ -824,6 +931,10 @@ document.querySelectorAll("[data-key]").forEach((button) => {
   button.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
+    if (code === "TouchJump") {
+      state.jumpRequested = true;
+      return;
+    }
     keys.add(code);
   });
   button.addEventListener("pointerup", () => keys.delete(code));
@@ -869,6 +980,7 @@ function updateRiding(delta) {
     || keys.has("TouchDown");
   const push = keys.has(gameSettings.controls === "arrows" ? "ArrowUp" : "KeyW")
     || keys.has("TouchUp");
+  const previousZ = state.z;
 
   const slope = clamp(
     (surfaceHeight(state.x, state.z + 1) - surfaceHeight(state.x, state.z - 1)) * 3,
@@ -896,15 +1008,78 @@ function updateRiding(delta) {
   }
   const laneLimit = activeTrack.laneHalfWidth + 5;
   state.x = clamp(state.x, nextCenter - laneLimit, nextCenter + laneLimit);
-  sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
+
+  if (!state.airborne) {
+    const crossedRamp = ramps.find((ramp) => (
+      !ramp.used
+      && previousZ >= ramp.z
+      && state.z <= ramp.z
+      && Math.abs(state.x - ramp.x) < ramp.width * 0.58
+    ));
+    if (crossedRamp) {
+      crossedRamp.used = true;
+      launchJump(11.5);
+    } else if (state.jumpRequested) {
+      launchJump(8.8);
+    }
+  }
+  state.jumpRequested = false;
+
+  if (state.airborne) {
+    const flipping = keys.has("KeyQ") || keys.has("TouchFlip");
+    const spinning = keys.has("KeyE") || keys.has("TouchSpin");
+    if (flipping) state.flipRotation -= 8.5 * delta;
+    if (spinning) state.spinRotation += 8.5 * delta;
+
+    const completedFlips = Math.floor(Math.abs(state.flipRotation) / (Math.PI * 2));
+    const completedSpins = Math.floor(Math.abs(state.spinRotation) / (Math.PI * 2));
+    const earnedInAir = (completedFlips + completedSpins) * 250;
+    if (earnedInAir > state.airborneTrickPoints) {
+      state.airborneTrickPoints = earnedInAir;
+      const trickNames = [
+        completedFlips > 0 ? `BACKFLIP ×${completedFlips}` : "",
+        completedSpins > 0 ? `SPIN ×${completedSpins}` : "",
+      ].filter(Boolean);
+      trickStatusElement.textContent = `I LUFTEN · ${trickNames.join(" · ")}`;
+      setMessage(`${trickNames.join(" + ")}! Land sikkert.`, 1.2);
+    }
+
+    state.verticalVelocity -= 18 * delta;
+    state.airHeight += state.verticalVelocity * delta;
+    if (state.airHeight <= 0) {
+      state.airHeight = 0;
+      state.airborne = false;
+      state.verticalVelocity = 0;
+      if (state.airborneTrickPoints > 0) {
+        state.trickPoints += state.airborneTrickPoints;
+        setMessage(`Trick landet! +${state.airborneTrickPoints} point.`);
+        playChime([784, 988]);
+      } else {
+        setMessage("Hop landet. Hold Q for backflip eller E for spin.");
+      }
+      trickStatusElement.textContent = `TRICKPOINT: ${state.trickPoints}`;
+      trickStatusElement.classList.toggle("hidden", state.trickPoints === 0);
+      state.flipRotation = 0;
+      state.spinRotation = 0;
+      state.airborneTrickPoints = 0;
+    }
+  }
+
+  sled.position.set(
+    state.x,
+    surfaceHeight(state.x, state.z) + 0.03 + state.airHeight,
+    state.z,
+  );
   const courseTurn = courseCenter(state.z - 2) - courseCenter(state.z);
   const slopeHeight = surfaceHeight(state.x, state.z + 1)
     - surfaceHeight(state.x, state.z - 1);
   sled.rotation.y = -Math.atan2(courseTurn, 2) - state.steering * 0.1;
-  sled.rotation.x = clamp(-Math.atan2(slopeHeight, 2), -0.32, 0.32);
+  sled.rotation.x = clamp(-Math.atan2(slopeHeight, 2), -0.32, 0.32) + state.flipRotation;
+  sled.rotation.y += state.spinRotation;
   sled.rotation.z = -state.steering * Math.min(state.speed * 0.006, 0.14);
 
   for (const obstacle of obstacles) {
+    if (state.airHeight > obstacle.height) continue;
     const distance = Math.hypot(state.x - obstacle.x, state.z - obstacle.z);
     if (distance < obstacle.radius + 0.55) {
       state.speed *= 0.82;
@@ -918,27 +1093,32 @@ function updateRiding(delta) {
     }
   }
 
-  sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
+  sled.position.set(
+    state.x,
+    surfaceHeight(state.x, state.z) + 0.03 + state.airHeight,
+    state.z,
+  );
   collectSnowflakes();
-  modeElement.textContent = `PÅ KÆLKEN · ${Math.round(state.speed * 3.6)} km/t`;
+  modeElement.textContent = `PÅ KÆLKEN · ${Math.round(state.speed * 3.6)} km/t${state.airborne ? " · I LUFTEN" : ""}`;
   progressElement.style.width = `${Math.round(clamp((-state.z - 10) / (Math.abs(COURSE_END_Z) - 10), 0, 1) * 100)}%`;
 
   if (state.z < COURSE_END_Z + 3) {
     state.won = true;
     document.querySelector("#final-score").textContent = String(state.score);
+    document.querySelector("#final-trick-score").textContent = String(state.trickPoints);
     winScreen.classList.remove("hidden");
     playChime([523, 659, 784]);
   }
 }
 
 function updateCamera(delta) {
-  const height = surfaceHeight(state.x, state.z);
+  const height = surfaceHeight(state.x, state.z) + state.airHeight * 0.4;
   const forwardCurve = courseCenter(state.z - 5) - courseCenter(state.z);
   const backCurve = courseCenter(state.z + 12) - courseCenter(state.z);
   cameraTarget.set(state.x + forwardCurve * 0.35, height + 0.9, state.z - 4.2);
   cameraPosition.set(
     state.x + backCurve * 0.55 + 3.2,
-    height + 7.2,
+    height + 7.2 + state.airHeight * 0.25,
     state.z + 13,
   );
   camera.position.lerp(cameraPosition, 1 - Math.exp(-3.3 * delta));
