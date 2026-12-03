@@ -91,6 +91,16 @@ function translate(key, values = {}) {
   return phrase.replace(/\{(\w+)\}/g, (_match, name) => String(values[name] ?? ""));
 }
 
+function getControlsLabel() {
+  const usesTouchControls = window.matchMedia("(pointer: coarse), (max-width: 700px)").matches;
+  const controlKey = usesTouchControls
+    ? "touch.joystick"
+    : gameSettings.controls === "arrows"
+    ? "settings.arrows"
+    : "settings.wasd";
+  return translate(controlKey);
+}
+
 function saveGameSettings() {
   localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(gameSettings));
 }
@@ -1581,6 +1591,7 @@ function updateAuthPanel(user) {
     shopPanel.classList.add("hidden");
     pauseScreen.classList.add("hidden");
     menuScreen.classList.remove("hidden");
+    updateModeLabel();
   }
 }
 
@@ -1652,6 +1663,7 @@ function advanceTrickRotation(axis, direction, delta) {
 }
 
 function updateModeLabel() {
+  document.body.classList.toggle("is-playing", state.started && !state.paused && !state.won);
   if (!state.started && !state.paused) {
     modeElement.textContent = translate("hud.ready");
     return;
@@ -1709,7 +1721,7 @@ function applyLanguage() {
   if (currentMessage.key === "message.start") {
     currentMessage.values = {
       track: translate(`track.${activeTrack.id}.name`),
-      controls: translate(gameSettings.controls === "arrows" ? "settings.arrows" : "settings.wasd"),
+      controls: getControlsLabel(),
     };
   }
   messageElement.textContent = translate(currentMessage.key, currentMessage.values);
@@ -2266,6 +2278,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.lateralVelocity = 0;
   state.x = courseCenter(-10);
   state.z = -10;
+  resetJoystick();
   keys.clear();
   ramps.forEach((ramp) => { ramp.used = false; });
   sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
@@ -2286,7 +2299,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   startBackgroundMusic();
   setMessage("message.start", {
     track: translate(`track.${activeTrack.id}.name`),
-    controls: translate(gameSettings.controls === "arrows" ? "settings.arrows" : "settings.wasd"),
+    controls: getControlsLabel(),
   });
 }
 
@@ -2297,12 +2310,14 @@ function showMainMenu() {
   state.jumpRequested = false;
   resetPopCharge();
   state.won = false;
+  resetJoystick();
   keys.clear();
   winScreen.classList.add("hidden");
   settingsPanel.classList.add("hidden");
   shopPanel.classList.add("hidden");
   document.querySelector("#start-game-label").textContent =
     translate(state.paused ? "menu.newRide" : "menu.start");
+  updateModeLabel();
   pauseScreen.classList.toggle("hidden", !shouldPause);
   menuScreen.classList.toggle("hidden", shouldPause);
 }
@@ -2345,6 +2360,7 @@ window.addEventListener("keyup", (event) => {
   keys.delete(event.code);
 });
 window.addEventListener("blur", () => {
+  resetJoystick();
   keys.clear();
   resetPopCharge();
   state.jumpRequested = false;
@@ -2374,6 +2390,64 @@ document.querySelectorAll("[data-key]").forEach((button) => {
     else keys.delete(code);
   });
 });
+const joystick = document.querySelector("#steering-joystick");
+const joystickKnob = joystick.querySelector(".joystick-knob");
+let joystickPointerId = null;
+let joystickX = 0;
+
+function resetJoystick() {
+  joystickPointerId = null;
+  joystickX = 0;
+  joystick.style.setProperty("--joystick-x", "0px");
+  joystick.style.setProperty("--joystick-y", "0px");
+  for (const code of ["TouchLeft", "TouchRight", "TouchUp", "TouchDown"]) {
+    keys.delete(code);
+  }
+}
+
+function updateJoystick(event) {
+  const bounds = joystick.getBoundingClientRect();
+  const maxOffset = bounds.width / 2 - joystickKnob.offsetWidth / 2 - 3;
+  const dx = event.clientX - (bounds.left + bounds.width / 2);
+  const dy = event.clientY - (bounds.top + bounds.height / 2);
+  const distance = Math.hypot(dx, dy);
+  const scale = distance > maxOffset ? maxOffset / distance : 1;
+  const x = dx * scale;
+  const y = dy * scale;
+  const deadzone = 0.28;
+
+  const horizontalAxis = x / maxOffset;
+  joystickX = Math.abs(horizontalAxis) < deadzone
+    ? 0
+    : Math.sign(horizontalAxis) * (Math.abs(horizontalAxis) - deadzone) / (1 - deadzone);
+  joystick.style.setProperty("--joystick-x", `${x}px`);
+  joystick.style.setProperty("--joystick-y", `${y}px`);
+  keys.delete("TouchLeft");
+  keys.delete("TouchRight");
+  keys.delete("TouchUp");
+  keys.delete("TouchDown");
+  if (x < -maxOffset * deadzone) keys.add("TouchLeft");
+  if (x > maxOffset * deadzone) keys.add("TouchRight");
+  if (y < -maxOffset * deadzone) keys.add("TouchUp");
+  if (y > maxOffset * deadzone) keys.add("TouchDown");
+}
+
+joystick.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || !state.started || state.won) return;
+  event.preventDefault();
+  joystickPointerId = event.pointerId;
+  joystick.setPointerCapture(event.pointerId);
+  updateJoystick(event);
+});
+joystick.addEventListener("pointermove", (event) => {
+  if (event.pointerId === joystickPointerId) updateJoystick(event);
+});
+joystick.addEventListener("pointerup", (event) => {
+  if (event.pointerId === joystickPointerId) resetJoystick();
+});
+joystick.addEventListener("pointercancel", resetJoystick);
+joystick.addEventListener("lostpointercapture", resetJoystick);
+
 document.querySelector("#restart").addEventListener("click", () => {
   if (state.onlineRace) {
     void startOnlineRace();
@@ -2397,7 +2471,9 @@ function resumeGame() {
   if ((!authUser && !isGuest) || !state.paused) return;
   state.started = true;
   state.paused = false;
+  resetJoystick();
   keys.clear();
+  updateModeLabel();
   menuScreen.classList.add("hidden");
   pauseScreen.classList.add("hidden");
   setMessage("message.resume");
@@ -2461,7 +2537,9 @@ function updateRiding(delta) {
     );
   }
 
-  const steeringInput = Number(right) - Number(left);
+  const steeringInput = joystickPointerId === null
+    ? Number(right) - Number(left)
+    : joystickX;
   state.steering = THREE.MathUtils.damp(state.steering, steeringInput, 5.2, delta);
   const previousCenter = courseCenter(state.z);
   state.z -= state.speed * delta;
@@ -2608,6 +2686,7 @@ function updateRiding(delta) {
 
   if (state.z < COURSE_END_Z + 3) {
     state.won = true;
+    updateModeLabel();
     document.querySelector("#final-trick-score").textContent = String(state.trickPoints);
     awardRoundCoins();
     document.querySelector("#final-coins-earned").textContent = String(state.coinsEarned);
