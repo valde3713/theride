@@ -18,6 +18,12 @@ const DEFAULT_UPGRADES = {
   braking: 0,
   jump: 0,
   appearance: 0,
+  aerodynamics: 0,
+  grip: 0,
+  airControl: 0,
+  trickScore: 0,
+  protection: 0,
+  coinBonus: 0,
 };
 const UPGRADE_CATALOG = [
   { id: "speed", titleKey: "upgrade.speed", descriptionKey: "upgrade.speedDescription", cost: 35, maxLevel: 5 },
@@ -26,6 +32,12 @@ const UPGRADE_CATALOG = [
   { id: "braking", titleKey: "upgrade.braking", descriptionKey: "upgrade.brakingDescription", cost: 25, maxLevel: 5 },
   { id: "jump", titleKey: "upgrade.jump", descriptionKey: "upgrade.jumpDescription", cost: 35, maxLevel: 5 },
   { id: "appearance", titleKey: "upgrade.appearance", descriptionKey: "upgrade.appearanceDescription", cost: 45, maxLevel: 4 },
+  { id: "aerodynamics", titleKey: "upgrade.aerodynamics", descriptionKey: "upgrade.aerodynamicsDescription", cost: 30, maxLevel: 5 },
+  { id: "grip", titleKey: "upgrade.grip", descriptionKey: "upgrade.gripDescription", cost: 28, maxLevel: 5 },
+  { id: "airControl", titleKey: "upgrade.airControl", descriptionKey: "upgrade.airControlDescription", cost: 40, maxLevel: 5 },
+  { id: "trickScore", titleKey: "upgrade.trickScore", descriptionKey: "upgrade.trickScoreDescription", cost: 40, maxLevel: 5 },
+  { id: "protection", titleKey: "upgrade.protection", descriptionKey: "upgrade.protectionDescription", cost: 32, maxLevel: 5 },
+  { id: "coinBonus", titleKey: "upgrade.coinBonus", descriptionKey: "upgrade.coinBonusDescription", cost: 45, maxLevel: 5 },
 ];
 const QUALITY_PRESETS = {
   low: { pixelRatio: 1, shadows: false, shadowMapSize: 512 },
@@ -85,11 +97,11 @@ const TRACKS = [
     name: "Bakkedalen",
     level: "BEGYNDER",
     details: "En meget lang tur med bløde sving og flere forhindringer.",
-    length: 1200,
+    length: 2400,
     turns: 1.7,
     curve: 8,
     laneHalfWidth: 17,
-    treeSpacing: 14,
+    treeSpacing: 12,
     hazardSpacing: 23,
     flagSpacing: 21,
     maxSpeed: 17,
@@ -105,7 +117,7 @@ const TRACKS = [
     name: "Byslalomet",
     level: "ØVET",
     details: "En ekstra lang slalom gennem en snedækket by.",
-    length: 1680,
+    length: 3360,
     turns: 2.5,
     curve: 12,
     laneHalfWidth: 13.5,
@@ -125,11 +137,11 @@ const TRACKS = [
     name: "Fjeldfaldet",
     level: "EKSPERT",
     details: "En ekstremt lang og hurtig rute med skarpe sving og tættere forhindringer.",
-    length: 2220,
+    length: 4440,
     turns: 3.5,
     curve: 15,
     laneHalfWidth: 11,
-    treeSpacing: 7.5,
+    treeSpacing: 6.5,
     hazardSpacing: 12,
     flagSpacing: 22,
     maxSpeed: 25,
@@ -539,30 +551,40 @@ const aiRacers = [
 });
 
 function makePine(x, z, size = 1) {
-  const tree = new THREE.Group();
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.13 * size, 0.2 * size, 1.15 * size, 7),
-    mat.wood,
-  );
-  trunk.position.y = 0.58 * size;
-  trunk.castShadow = true;
-  tree.add(trunk);
-
-  for (let layer = 0; layer < 3; layer += 1) {
-    const foliage = new THREE.Mesh(
-      new THREE.ConeGeometry((1.05 - layer * 0.2) * size, 1.45 * size, 8),
-      layer === 1 ? mat.pineLight : mat.pine,
-    );
-    foliage.position.y = (1.22 + layer * 0.66) * size;
-    foliage.castShadow = true;
-    foliage.receiveShadow = true;
-    tree.add(foliage);
-  }
-  tree.position.set(x, surfaceHeight(x, z), z);
-  scene.add(tree);
+  pineInstances.push({ x, z, size });
   obstacles.push({ x, z, radius: 0.72 * size, height: 3.2 * size });
 }
 
+function renderPineInstances() {
+  if (pineInstances.length === 0) return;
+  const parts = [
+    { geometry: new THREE.CylinderGeometry(0.13, 0.2, 1.15, 7), material: mat.wood, y: 0.58 },
+    { geometry: new THREE.ConeGeometry(1.05, 1.45, 8), material: mat.pine, y: 1.22 },
+    { geometry: new THREE.ConeGeometry(0.85, 1.45, 8), material: mat.pineLight, y: 1.88 },
+    { geometry: new THREE.ConeGeometry(0.65, 1.45, 8), material: mat.pine, y: 2.54 },
+  ];
+  const instance = new THREE.Object3D();
+  for (const part of parts) {
+    const mesh = new THREE.InstancedMesh(part.geometry, part.material, pineInstances.length);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    pineInstances.forEach((pine, index) => {
+      instance.position.set(
+        pine.x,
+        surfaceHeight(pine.x, pine.z) + part.y * pine.size,
+        pine.z,
+      );
+      instance.scale.setScalar(pine.size);
+      instance.updateMatrix();
+      mesh.setMatrixAt(index, instance.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    scene.add(mesh);
+  }
+}
+
+const pineInstances = [];
 const obstacles = [];
 const ramps = [];
 
@@ -747,7 +769,7 @@ for (
   else makeLog(x, z);
 }
 
-for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 17) {
+for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 14) {
   for (const side of [-1, 1]) {
     const x = courseCenter(z) + side * (
       activeTrack.laneHalfWidth + 19 + Math.sin(index * 1.4) * 5
@@ -755,6 +777,8 @@ for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 17) {
     makePine(x, z, 1.2 + (index % 3) * 0.2);
   }
 }
+
+renderPineInstances();
 
 const flags = [];
 for (let z = -28; z > COURSE_END_Z + 8; z -= activeTrack.flagSpacing) {
@@ -1068,7 +1092,9 @@ function buyUpgrade(definition) {
 
 function awardRoundCoins() {
   const trickBonus = Math.floor(state.trickPoints / 100);
-  const reward = 5 + trickBonus;
+  const reward = Math.round(
+    (5 + trickBonus) * (1 + getUpgradeLevel("coinBonus") * 0.15),
+  );
   playerProgress.coins += reward;
   state.coinsEarned = reward;
   if (!savePlayerProgress()) {
@@ -1525,7 +1551,9 @@ function advanceTrickRotation(axis, direction, delta) {
     state[directionKey] = direction;
     state[progressKey] = 0;
   }
-  const rotationStep = TRICK_ROTATION_PER_SECOND * delta;
+  const rotationStep = TRICK_ROTATION_PER_SECOND
+    * (1 + getUpgradeLevel("airControl") * 0.12)
+    * delta;
   state[rotationKey] += direction * rotationStep;
   state[progressKey] += rotationStep;
   const completed = Math.floor(state[progressKey] / FULL_ROTATION);
@@ -2257,7 +2285,8 @@ function updateRiding(delta) {
     0.35,
   );
   const gravityAcceleration = grade * 9.81;
-  const aerodynamicDrag = 0.1 + state.speed * state.speed * 0.003;
+  const aerodynamicDrag = (0.1 + state.speed * state.speed * 0.003)
+    * (1 - getUpgradeLevel("aerodynamics") * 0.06);
   const topSpeed = activeTrack.maxSpeed * (1 + getUpgradeLevel("speed") * 0.045);
   state.speed = clamp(
     state.speed + (
@@ -2289,7 +2318,9 @@ function updateRiding(delta) {
     * activeTrack.steering
     * (1 + getUpgradeLevel("steering") * 0.08)
     * delta;
-  state.lateralVelocity *= Math.exp(-1.9 * delta);
+  state.lateralVelocity *= Math.exp(
+    -(1.9 + getUpgradeLevel("grip") * 0.24) * delta,
+  );
   state.x += nextCenter - previousCenter;
   state.x += state.lateralVelocity * delta;
   const centeringAssist = activeTrack.steeringAssist * (steeringInput === 0 ? 1 : 0.18);
@@ -2332,7 +2363,8 @@ function updateRiding(delta) {
 
     const completedFlips = state.completedFlips;
     const completedSpins = state.completedSpins;
-    const earnedInAir = (completedFlips + completedSpins) * 250;
+    const earnedInAir = (completedFlips + completedSpins)
+      * (250 + getUpgradeLevel("trickScore") * 50);
     if (earnedInAir > state.airborneTrickPoints) {
       state.airborneTrickPoints = earnedInAir;
       const trickNames = [
@@ -2388,7 +2420,7 @@ function updateRiding(delta) {
     if (state.airHeight > obstacle.height) continue;
     const distance = Math.hypot(state.x - obstacle.x, state.z - obstacle.z);
     if (distance < obstacle.radius + 0.55) {
-      state.speed *= 0.82;
+      state.speed *= 0.82 + getUpgradeLevel("protection") * 0.025;
       state.x = clamp(
         state.x + (state.x < obstacle.x ? -1 : 1) * 0.55,
         nextCenter - laneLimit,
