@@ -295,6 +295,23 @@ kbd {
   max-width: 580px;
 }
 
+.menu-brand {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+}
+
+.menu-logo {
+  width: 88px;
+  height: 88px;
+  flex: 0 0 auto;
+  border: 1px solid #e8eef1;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 22px rgb(34 91 122 / 12%);
+  object-fit: cover;
+}
+
 .menu-heading h2 {
   margin-top: 3px;
   color: #183e57;
@@ -1196,6 +1213,16 @@ kbd {
   .menu-heading p {
     max-width: 360px;
     font-size: 12px;
+  }
+
+  .menu-brand {
+    gap: 12px;
+  }
+
+  .menu-logo {
+    width: 68px;
+    height: 68px;
+    border-radius: 15px;
   }
 
   .track-heading {
