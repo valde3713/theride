@@ -31,7 +31,9 @@ const QUALITY_PRESETS = {
   low: { pixelRatio: 1, shadows: false, shadowMapSize: 512 },
   medium: { pixelRatio: 1.5, shadows: true, shadowMapSize: 1024 },
   high: { pixelRatio: 2, shadows: true, shadowMapSize: 2048 },
+  ultra: { pixelRatio: 2.5, shadows: true, shadowMapSize: 4096 },
 };
+const CAMERA_ANGLES = ["chase", "close", "high", "front", "side"];
 
 function loadGameSettings() {
   const defaults = {
@@ -40,6 +42,7 @@ function loadGameSettings() {
     graphics: "medium",
     controls: "wasd",
     language: "da",
+    cameraAngle: "chase",
   };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null");
@@ -52,6 +55,7 @@ function loadGameSettings() {
       graphics: Object.hasOwn(QUALITY_PRESETS, saved.graphics) ? saved.graphics : defaults.graphics,
       controls: saved.controls === "arrows" ? "arrows" : defaults.controls,
       language: saved.language === "en" ? "en" : defaults.language,
+      cameraAngle: CAMERA_ANGLES.includes(saved.cameraAngle) ? saved.cameraAngle : defaults.cameraAngle,
     };
   } catch {
     return defaults;
@@ -79,7 +83,7 @@ const TRACKS = [
     name: "Bakkedalen",
     level: "BEGYNDER",
     details: "En meget lang tur med bløde sving og flere forhindringer.",
-    length: 600,
+    length: 1200,
     turns: 1.7,
     curve: 8,
     laneHalfWidth: 17,
@@ -96,10 +100,10 @@ const TRACKS = [
   },
   {
     id: "skov",
-    name: "Skovslalomet",
+    name: "Byslalomet",
     level: "ØVET",
-    details: "En ekstra lang slalom mellem grantræer og flere forhindringer.",
-    length: 840,
+    details: "En ekstra lang slalom gennem en snedækket by.",
+    length: 1680,
     turns: 2.5,
     curve: 12,
     laneHalfWidth: 13.5,
@@ -119,7 +123,7 @@ const TRACKS = [
     name: "Fjeldfaldet",
     level: "EKSPERT",
     details: "En ekstremt lang og hurtig rute med skarpe sving og tættere forhindringer.",
-    length: 1110,
+    length: 2220,
     turns: 3.5,
     curve: 15,
     laneHalfWidth: 11,
@@ -137,6 +141,7 @@ const TRACKS = [
 ];
 const requestedTrack = new URLSearchParams(window.location.search).get("track");
 const activeTrack = TRACKS.find((track) => track.id === requestedTrack) ?? TRACKS[0];
+const trackCountWatchers = new Map();
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#bfdced");
@@ -158,13 +163,16 @@ const sun = new THREE.DirectionalLight("#fff2d6", 3.5);
 sun.position.set(-20, 34, 10);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -90;
-sun.shadow.camera.right = 90;
-sun.shadow.camera.top = 60;
-sun.shadow.camera.bottom = -205;
+sun.shadow.camera.left = -55;
+sun.shadow.camera.right = 55;
+sun.shadow.camera.top = 48;
+sun.shadow.camera.bottom = -82;
+sun.shadow.camera.far = 220;
+sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.00025;
 sun.shadow.normalBias = 0.035;
 scene.add(sun);
+scene.add(sun.target);
 
 function applyGraphicsSettings() {
   const quality = QUALITY_PRESETS[gameSettings.graphics];
@@ -201,10 +209,43 @@ const mat = {
     metalness: 0.3,
     roughness: 0.36,
   }),
+  cityRoad: new THREE.MeshStandardMaterial({ color: "#59656d", roughness: 0.94 }),
+  cityLine: new THREE.MeshStandardMaterial({ color: "#f1d88c", roughness: 0.75 }),
+  cityRoof: new THREE.MeshStandardMaterial({ color: "#e8f4fa", roughness: 0.96 }),
+  cityWindow: new THREE.MeshStandardMaterial({
+    color: "#ffd994",
+    emissive: "#ffb642",
+    emissiveIntensity: 1.1,
+    roughness: 0.35,
+  }),
+  cityLamp: new THREE.MeshStandardMaterial({
+    color: "#fff1c4",
+    emissive: "#ffd27a",
+    emissiveIntensity: 2.2,
+    roughness: 0.25,
+  }),
+  cityFacades: [
+    new THREE.MeshStandardMaterial({ color: "#b97762", roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: "#8699a5", roughness: 0.92 }),
+    new THREE.MeshStandardMaterial({ color: "#c5a77e", roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: "#687f87", roughness: 0.92 }),
+  ],
+  citySigns: [
+    new THREE.MeshStandardMaterial({ color: "#d97258", emissive: "#551407", emissiveIntensity: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: "#4b8c83", emissive: "#092c25", emissiveIntensity: 0.35 }),
+    new THREE.MeshStandardMaterial({ color: "#d4a84e", emissive: "#553500", emissiveIntensity: 0.35 }),
+  ],
 };
 
 const clamp = THREE.MathUtils.clamp;
 const smooth = (t) => t * t * (3 - 2 * t);
+const normalizeAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+function dampAngle(current, target, lambda, delta) {
+  const difference = normalizeAngle(target - current);
+  return current + difference * (1 - Math.exp(-lambda * delta));
+}
+
 const COURSE_END_Z = -12 - activeTrack.length;
 const COURSE_LENGTH = activeTrack.length;
 
@@ -316,6 +357,44 @@ function createTerrain() {
 
 createTerrain();
 
+function createCityRoad() {
+  if (activeTrack.id !== "skov") return;
+  const rows = Math.ceil((activeTrack.length + 28) / 3);
+  const depth = activeTrack.length + 28;
+  const roadHalfWidth = 6.2;
+  const positions = [];
+  const indices = [];
+
+  for (let row = 0; row <= rows; row += 1) {
+    const z = 12 - (row / rows) * depth;
+    const center = courseCenter(z);
+    const y = surfaceHeight(center, z) + 0.055;
+    positions.push(center - roadHalfWidth, y, z, center + roadHalfWidth, y, z);
+    if (row < rows) {
+      const current = row * 2;
+      indices.push(current, current + 2, current + 1, current + 1, current + 2, current + 3);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  mat.cityRoad.side = THREE.DoubleSide;
+  const road = new THREE.Mesh(geometry, mat.cityRoad);
+  road.receiveShadow = true;
+  scene.add(road);
+
+  for (let z = -18; z > COURSE_END_Z + 10; z -= 26) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 4.5), mat.cityLine);
+    stripe.position.set(courseCenter(z), surfaceHeight(courseCenter(z), z) + 0.09, z);
+    stripe.rotation.y = -Math.atan2(courseCenter(z - 2) - courseCenter(z + 2), 4);
+    scene.add(stripe);
+  }
+}
+
+createCityRoad();
+
 const sled = new THREE.Group();
 const sledDeck = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.13, 1.75), mat.runner);
 sledDeck.position.y = 0.31;
@@ -415,6 +494,38 @@ function makeRacerSled(sledColor, coatColor) {
   return racer;
 }
 
+function makeGhostSled(color) {
+  const ghost = makeRacerSled(color, color);
+  const ghostMaterials = [];
+  ghost.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
+    const transparentMaterials = sourceMaterials.map((material) => {
+      const transparent = material.clone();
+      transparent.transparent = true;
+      transparent.opacity = 0.44;
+      transparent.depthWrite = false;
+      if (transparent instanceof THREE.MeshStandardMaterial) {
+        transparent.color.lerp(new THREE.Color("#73ddf4"), 0.35);
+        transparent.emissive.set("#56cdeb");
+        transparent.emissiveIntensity = 0.2;
+      }
+      ghostMaterials.push(transparent);
+      return transparent;
+    });
+    object.material = Array.isArray(object.material)
+      ? transparentMaterials
+      : transparentMaterials[0];
+    object.castShadow = false;
+    object.receiveShadow = false;
+    object.renderOrder = 2;
+  });
+  ghost.userData.customMaterials?.forEach((material) => material.dispose());
+  ghost.userData.customMaterials = [];
+  ghost.userData.ghostMaterials = ghostMaterials;
+  return ghost;
+}
+
 const aiRacers = [
   { lane: -2.6, pace: 0.84, color: "#3d78c5", coat: "#60a9e8", phase: 0 },
   { lane: 2.6, pace: 0.96, color: "#c56a32", coat: "#f08c56", phase: Math.PI },
@@ -487,31 +598,125 @@ function makeLog(x, z) {
 }
 
 function makeJumpRamp(x, z, side) {
-  const width = 5.2;
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(width, 0.55, 4.4), mat.ramp);
-  ramp.position.set(x, surfaceHeight(x, z) + 0.19, z);
-  ramp.rotation.x = 0.16;
+  const width = activeTrack.id === "skov" ? 9 : 8;
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(width, 1.1, 6.5), mat.ramp);
+  ramp.position.set(x, surfaceHeight(x, z) + 0.42, z);
+  ramp.rotation.x = 0.31;
   ramp.castShadow = true;
   ramp.receiveShadow = true;
   scene.add(ramp);
   ramps.push({ x, z, width, used: false });
 
   const marker = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 5), mat.gold);
-  marker.position.set(x + side * (width * 0.58), surfaceHeight(x, z) + 1.3, z);
+  marker.position.set(x + side * (width * 0.58), surfaceHeight(x, z) + 1.6, z);
   marker.castShadow = true;
   scene.add(marker);
 }
 
-for (
-  let index = 0, z = -19;
-  z > COURSE_END_Z + 7;
-  index += 1, z -= activeTrack.treeSpacing
-) {
-  const center = courseCenter(z);
-  const offset = Math.sin(index * 1.7) * 1.3;
-  const treeLine = activeTrack.laneHalfWidth + 1.7;
-  makePine(center - treeLine + offset, z, 0.86 + (index % 3) * 0.12);
-  makePine(center + treeLine - offset, z - 3.5, 0.9 + (index % 2) * 0.18);
+function makeCityBuilding(x, z, width, depth, height, side, variant) {
+  const building = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, depth),
+    mat.cityFacades[variant % mat.cityFacades.length],
+  );
+  body.position.y = height / 2;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  building.add(body);
+
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(width + 0.45, 0.42, depth + 0.45),
+    mat.cityRoof,
+  );
+  roof.position.y = height + 0.2;
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  building.add(roof);
+
+  const roadSideX = -side * (width / 2 + 0.06);
+  const floors = Math.max(2, Math.floor((height - 1.5) / 3));
+  const windows = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.1, 1.15, 0.82),
+    mat.cityWindow,
+    floors * 3,
+  );
+  const windowTransform = new THREE.Object3D();
+  let windowIndex = 0;
+  for (let floor = 0; floor < floors; floor += 1) {
+    for (const windowZ of [-depth * 0.28, 0, depth * 0.28]) {
+      windowTransform.position.set(roadSideX, 1.55 + floor * 2.85, windowZ);
+      windowTransform.updateMatrix();
+      windows.setMatrixAt(windowIndex, windowTransform.matrix);
+      windowIndex += 1;
+    }
+  }
+  windows.instanceMatrix.needsUpdate = true;
+  building.add(windows);
+
+  const storefront = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.62, 2.5),
+    mat.citySigns[variant % mat.citySigns.length],
+  );
+  storefront.position.set(roadSideX, 2.55, -depth * 0.08);
+  building.add(storefront);
+
+  building.position.set(x, surfaceHeight(x, z), z);
+  building.rotation.y = -Math.atan2(courseCenter(z - 2) - courseCenter(z + 2), 4) * 0.45;
+  scene.add(building);
+}
+
+function makeStreetLamp(x, z, side) {
+  const lamp = new THREE.Group();
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.11, 5, 8),
+    mat.wood,
+  );
+  pole.position.y = 2.5;
+  pole.castShadow = true;
+  lamp.add(pole);
+
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1), mat.wood);
+  arm.position.set(-side * 0.52, 4.65, 0);
+  lamp.add(arm);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.18, 0.52), mat.cityLamp);
+  head.position.set(-side * 0.92, 4.55, 0);
+  lamp.add(head);
+  lamp.position.set(x, surfaceHeight(x, z), z);
+  lamp.rotation.y = -Math.atan2(courseCenter(z - 2) - courseCenter(z + 2), 4) * 0.45;
+  scene.add(lamp);
+}
+
+if (activeTrack.id === "skov") {
+  for (
+    let index = 0, z = -34;
+    z > COURSE_END_Z + 30;
+    index += 1, z -= 44
+  ) {
+    for (const side of [-1, 1]) {
+      const width = 9 + (index % 3) * 1.5;
+      const depth = 26 + (index % 3) * 3;
+      const height = 9 + (index % 4) * 3.1;
+      const x = courseCenter(z) + side * (activeTrack.laneHalfWidth + 4 + width / 2);
+      makeCityBuilding(x, z, width, depth, height, side, index + (side > 0 ? 1 : 0));
+      if (index % 2 === 0) {
+        const lampX = courseCenter(z + 15) + side * (activeTrack.laneHalfWidth + 2.4);
+        makeStreetLamp(lampX, z + 15, side);
+      }
+    }
+  }
+} else {
+  for (
+    let index = 0, z = -19;
+    z > COURSE_END_Z + 7;
+    index += 1, z -= activeTrack.treeSpacing
+  ) {
+    const center = courseCenter(z);
+    const offset = Math.sin(index * 1.7) * 1.3;
+    const treeLine = activeTrack.laneHalfWidth + 1.7;
+    makePine(center - treeLine + offset, z, 0.86 + (index % 3) * 0.12);
+    makePine(center + treeLine - offset, z - 3.5, 0.9 + (index % 2) * 0.18);
+  }
 }
 
 for (
@@ -638,6 +843,7 @@ const state = {
   verticalVelocity: 0,
   flipRotation: 0,
   spinRotation: 0,
+  facingYaw: 0,
   airborneTrickPoints: 0,
   trickPoints: 0,
   coinsEarned: 0,
@@ -671,6 +877,7 @@ const trickStatusElement = document.querySelector("#trick-status");
 const progressElement = document.querySelector("#progress");
 const winScreen = document.querySelector("#win-screen");
 const menuScreen = document.querySelector("#menu-screen");
+const pauseScreen = document.querySelector("#pause-screen");
 const authPanel = document.querySelector("#auth-panel");
 const trackSelectPanel = document.querySelector("#track-select-panel");
 const settingsPanel = document.querySelector("#settings-panel");
@@ -691,6 +898,7 @@ const volumeValue = document.querySelector("#volume-value");
 const musicSlider = document.querySelector("#music-slider");
 const musicValue = document.querySelector("#music-value");
 const graphicsQuality = document.querySelector("#graphics-quality");
+const cameraAngleSelect = document.querySelector("#camera-angle");
 const controlLayout = document.querySelector("#control-layout");
 const languageSelect = document.querySelector("#language-select");
 const authLanguageSelect = document.querySelector("#auth-language-select");
@@ -910,24 +1118,50 @@ function updateRemotePlayer(payload) {
     let hash = 0;
     for (const character of playerId) hash = (hash * 31 + character.charCodeAt(0)) | 0;
     const color = palette[(hash >>> 0) % palette.length];
-    const group = makeRacerSled(color, color);
+    const group = makeGhostSled(color);
     scene.add(group);
-    remote = { group, target: new THREE.Vector3(), rotation: 0 };
+    remote = {
+      group,
+      target: new THREE.Vector3(),
+      targetRotation: new THREE.Euler(),
+      initialized: false,
+    };
     remotePlayers.set(playerId, remote);
   }
 
   remote.target.set(
     clamp(payload.x, -50, 50),
-    clamp(Number.isFinite(payload.airHeight) ? payload.airHeight : 0, 0, 20),
+    clamp(Number.isFinite(payload.airHeight) ? payload.airHeight : 0, 0, 40),
     clamp(payload.z, COURSE_END_Z - 20, 2),
   );
-  remote.rotation = clamp(Number.isFinite(payload.rotation) ? payload.rotation : 0, -Math.PI * 8, Math.PI * 8);
+  const rotationY = Number.isFinite(payload.rotationY)
+    ? payload.rotationY
+    : Number.isFinite(payload.rotation) ? payload.rotation : 0;
+  remote.targetRotation.set(
+    normalizeAngle(Number.isFinite(payload.rotationX) ? payload.rotationX : 0),
+    normalizeAngle(rotationY),
+    normalizeAngle(Number.isFinite(payload.rotationZ) ? payload.rotationZ : 0),
+  );
+  if (!remote.initialized) {
+    remote.group.position.set(
+      remote.target.x,
+      surfaceHeight(remote.target.x, remote.target.z) + 0.03 + remote.target.y,
+      remote.target.z,
+    );
+    remote.group.rotation.copy(remote.targetRotation);
+    remote.initialized = true;
+  }
+}
+
+function disposeRemoteGroup(group) {
+  group.removeFromParent();
+  group.userData.customMaterials?.forEach((material) => material.dispose());
+  group.userData.ghostMaterials?.forEach((material) => material.dispose());
 }
 
 function clearRemotePlayers() {
   for (const { group } of remotePlayers.values()) {
-    group.removeFromParent();
-    group.userData.customMaterials?.forEach((material) => material.dispose());
+    disposeRemoteGroup(group);
   }
   remotePlayers.clear();
 }
@@ -948,16 +1182,85 @@ function updatePresencePlayers() {
   for (const playerId of remotePlayers.keys()) {
     if (!activeIds.has(playerId)) {
       const { group } = remotePlayers.get(playerId);
-      group.removeFromParent();
-      group.userData.customMaterials?.forEach((material) => material.dispose());
+      disposeRemoteGroup(group);
       remotePlayers.delete(playerId);
     }
   }
   if (multiplayerMode === "public") {
+    setTrackPlayerCount(activeTrack.id, count);
     setOnlineMessage("online.publicReady", {
       players: Math.max(1, count),
     });
   }
+}
+
+function setTrackPlayerCount(trackId, count) {
+  for (const element of document.querySelectorAll("[data-track-player-count]")) {
+    if (element.dataset.trackPlayerCount === trackId) {
+      element.textContent = Number.isSafeInteger(count) ? String(count) : "—";
+    }
+  }
+}
+
+function updateTrackPlayerCountFromChannel(trackId, channel) {
+  let count = 0;
+  for (const entries of Object.values(channel.presenceState())) {
+    count += entries.length;
+  }
+  setTrackPlayerCount(trackId, count);
+}
+
+function startTrackCountWatchers() {
+  if (!supabase || (!authUser && !isGuest)) return;
+  for (const track of TRACKS) {
+    if (
+      trackCountWatchers.has(track.id)
+      || (multiplayerMode === "public" && activeTrack.id === track.id && multiplayerChannel)
+    ) {
+      continue;
+    }
+    const channel = supabase.channel(`the-ride:public:${track.id}`, {
+      config: {
+        presence: { key: `count-viewer:${playerSessionId}:${track.id}` },
+      },
+    });
+    trackCountWatchers.set(track.id, channel);
+    channel
+      .on("presence", { event: "sync" }, () => {
+        if (trackCountWatchers.get(track.id) === channel) {
+          updateTrackPlayerCountFromChannel(track.id, channel);
+        }
+      })
+      .subscribe((status) => {
+        if (
+          status === "CHANNEL_ERROR"
+          || status === "TIMED_OUT"
+          || status === "CLOSED"
+        ) {
+          setTrackPlayerCount(track.id, null);
+          console.warn(`Could not load online player count for ${track.id}:`, status);
+        }
+      });
+  }
+}
+
+async function stopTrackCountWatcher(trackId) {
+  const channel = trackCountWatchers.get(trackId);
+  if (!channel || !supabase) return;
+  trackCountWatchers.delete(trackId);
+  setTrackPlayerCount(trackId, null);
+  try {
+    const result = await supabase.removeChannel(channel);
+    if (result !== "ok") {
+      console.warn(`Could not cleanly stop the ${trackId} player-count channel:`, result);
+    }
+  } catch (error) {
+    console.error(`Could not stop the ${trackId} player-count channel:`, error);
+  }
+}
+
+async function stopTrackCountWatchers() {
+  await Promise.all(TRACKS.map((track) => stopTrackCountWatcher(track.id)));
 }
 
 function showOnlineError(error) {
@@ -976,11 +1279,14 @@ function getOnlinePayload() {
     x: state.x,
     z: state.z,
     airHeight: state.airHeight,
-    rotation: sled.rotation.y,
+    rotation: normalizeAngle(sled.rotation.y),
+    rotationX: normalizeAngle(sled.rotation.x),
+    rotationY: normalizeAngle(sled.rotation.y),
+    rotationZ: normalizeAngle(sled.rotation.z),
   };
 }
 
-async function leaveOnlineGame() {
+async function leaveOnlineGame({ restoreTrackCounts = true } = {}) {
   const channel = multiplayerChannel;
   multiplayerChannel = null;
   multiplayerMode = null;
@@ -1003,6 +1309,7 @@ async function leaveOnlineGame() {
     onlineActions.classList.toggle("hidden", !authUser);
     onlineLobby.classList.add("hidden");
     roomCodeRow.classList.add("hidden");
+    if (restoreTrackCounts) startTrackCountWatchers();
   }
 }
 
@@ -1011,7 +1318,12 @@ async function joinOnlineGame(topic, mode, roomCode = "") {
     setOnlineMessage("online.loginRequired");
     return;
   }
-  if (multiplayerChannel) await leaveOnlineGame();
+  if (multiplayerChannel) await leaveOnlineGame({ restoreTrackCounts: false });
+  if (mode === "public") {
+    await stopTrackCountWatcher(activeTrack.id);
+  } else {
+    startTrackCountWatchers();
+  }
   multiplayerMode = mode;
   setOnlineMessage("online.connecting");
   onlineActions.classList.add("hidden");
@@ -1117,6 +1429,7 @@ function updateAuthPanel(user) {
   document.querySelector("#sign-out").textContent =
     translate(isGuest ? "account.guestLogout" : "account.logout");
   if (canPlay) {
+    startTrackCountWatchers();
     loadProgressForCurrentPlayer();
     const displayName = user?.user_metadata?.display_name;
     document.querySelector("#account-name").textContent =
@@ -1132,16 +1445,17 @@ function updateAuthPanel(user) {
         : user?.email?.split("@")[0] ?? "";
     }
   } else {
+    void stopTrackCountWatchers();
     if (multiplayerChannel) void leaveOnlineGame();
     resetAiRacers(false);
     state.started = false;
     state.paused = false;
     state.won = false;
-    document.querySelector("#resume-game").classList.add("hidden");
     document.querySelector("#start-game-label").textContent = translate("menu.start");
     winScreen.classList.add("hidden");
     settingsPanel.classList.add("hidden");
     shopPanel.classList.add("hidden");
+    pauseScreen.classList.add("hidden");
     menuScreen.classList.remove("hidden");
   }
 }
@@ -1341,6 +1655,7 @@ volumeValue.value = `${gameSettings.volume}%`;
 musicSlider.value = String(gameSettings.musicVolume);
 musicValue.value = `${gameSettings.musicVolume}%`;
 graphicsQuality.value = gameSettings.graphics;
+cameraAngleSelect.value = gameSettings.cameraAngle;
 controlLayout.value = gameSettings.controls;
 languageSelect.value = gameSettings.language;
 authLanguageSelect.value = gameSettings.language;
@@ -1373,6 +1688,14 @@ musicSlider.addEventListener("input", () => {
 graphicsQuality.addEventListener("change", () => {
   gameSettings.graphics = graphicsQuality.value;
   applyGraphicsSettings();
+  saveGameSettings();
+});
+
+cameraAngleSelect.addEventListener("change", () => {
+  gameSettings.cameraAngle = CAMERA_ANGLES.includes(cameraAngleSelect.value)
+    ? cameraAngleSelect.value
+    : "chase";
+  cameraAngleSelect.value = gameSettings.cameraAngle;
   saveGameSettings();
 });
 
@@ -1701,7 +2024,11 @@ function updateRemoteRacers(delta) {
     remote.group.position.x = THREE.MathUtils.damp(remote.group.position.x, x, 12, delta);
     remote.group.position.z = THREE.MathUtils.damp(remote.group.position.z, z, 12, delta);
     remote.group.position.y = surfaceHeight(x, z) + 0.03 + remote.target.y;
-    remote.group.rotation.y = remote.rotation;
+    remote.group.rotation.set(
+      dampAngle(remote.group.rotation.x, remote.targetRotation.x, 12, delta),
+      dampAngle(remote.group.rotation.y, remote.targetRotation.y, 12, delta),
+      dampAngle(remote.group.rotation.z, remote.targetRotation.z, 12, delta),
+    );
   }
 }
 
@@ -1743,6 +2070,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.verticalVelocity = 0;
   state.flipRotation = 0;
   state.spinRotation = 0;
+  state.facingYaw = 0;
   state.airborneTrickPoints = 0;
   state.trickPoints = 0;
   state.coinsEarned = 0;
@@ -1764,6 +2092,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   raceResult.classList.toggle("hidden", !aiRace);
   updateModeLabel();
   winScreen.classList.add("hidden");
+  pauseScreen.classList.add("hidden");
   settingsPanel.classList.add("hidden");
   menuScreen.classList.add("hidden");
   startAudio();
@@ -1775,22 +2104,26 @@ function restartGame({ aiRace = false, online = false } = {}) {
 }
 
 function showMainMenu() {
-  state.paused = state.started && !state.won;
+  const shouldPause = state.started && !state.won;
+  state.paused = shouldPause;
   state.started = false;
   state.jumpRequested = false;
   state.won = false;
   keys.clear();
   winScreen.classList.add("hidden");
   settingsPanel.classList.add("hidden");
-  document.querySelector("#resume-game").classList.toggle("hidden", !state.paused);
+  shopPanel.classList.add("hidden");
   document.querySelector("#start-game-label").textContent =
     translate(state.paused ? "menu.newRide" : "menu.start");
-  menuScreen.classList.remove("hidden");
+  pauseScreen.classList.toggle("hidden", !shouldPause);
+  menuScreen.classList.toggle("hidden", shouldPause);
 }
 
 window.addEventListener("keydown", (event) => {
   if (event.code === "Escape") {
-    if (!document.querySelector("#legal-screen").classList.contains("hidden")) {
+    if (!pauseScreen.classList.contains("hidden")) {
+      resumeGame();
+    } else if (!document.querySelector("#legal-screen").classList.contains("hidden")) {
       closeLegal();
     } else if (!shopPanel.classList.contains("hidden")) {
       shopPanel.classList.add("hidden");
@@ -1859,9 +2192,14 @@ function resumeGame() {
   state.paused = false;
   keys.clear();
   menuScreen.classList.add("hidden");
+  pauseScreen.classList.add("hidden");
   setMessage("message.resume");
 }
 document.querySelector("#resume-game").addEventListener("click", resumeGame);
+document.querySelector("#pause-main-menu").addEventListener("click", () => {
+  state.paused = false;
+  showMainMenu();
+});
 document.querySelector("#menu-from-win").addEventListener("click", showMainMenu);
 document.querySelector("#main-menu-button").addEventListener("click", showMainMenu);
 
@@ -1935,9 +2273,10 @@ function updateRiding(delta) {
     ));
     if (crossedRamp) {
       crossedRamp.used = true;
-      launchJump(11.5 * (1 + getUpgradeLevel("jump") * 0.07));
+      const cityJumpBoost = activeTrack.id === "skov" ? 1.12 : 1;
+      launchJump(22.5 * cityJumpBoost * (1 + getUpgradeLevel("jump") * 0.07));
     } else if (state.jumpRequested) {
-      launchJump(8.8 * (1 + getUpgradeLevel("jump") * 0.07));
+      launchJump(15.5 * (1 + getUpgradeLevel("jump") * 0.07));
     }
   }
   state.jumpRequested = false;
@@ -1969,6 +2308,7 @@ function updateRiding(delta) {
       state.airHeight = 0;
       state.airborne = false;
       state.verticalVelocity = 0;
+      state.facingYaw = normalizeAngle(state.facingYaw + state.spinRotation);
       if (state.airborneTrickPoints > 0) {
         state.trickPoints += state.airborneTrickPoints;
         scoreElement.textContent = String(state.trickPoints);
@@ -1993,7 +2333,8 @@ function updateRiding(delta) {
   const courseTurn = courseCenter(state.z - 2) - courseCenter(state.z);
   const slopeHeight = surfaceHeight(state.x, state.z + 1)
     - surfaceHeight(state.x, state.z - 1);
-  sled.rotation.y = -Math.atan2(courseTurn, 2) - state.steering * 0.1;
+  sled.rotation.y = -Math.atan2(courseTurn, 2) - state.steering * 0.1
+    + state.facingYaw;
   sled.rotation.x = clamp(-Math.atan2(slopeHeight, 2), -0.32, 0.32) + state.flipRotation;
   sled.rotation.y += state.spinRotation;
   sled.rotation.z = clamp(
@@ -2044,17 +2385,64 @@ function updateCamera(delta) {
   const height = surfaceHeight(state.x, state.z) + state.airHeight * 0.4;
   const forwardCurve = courseCenter(state.z - 5) - courseCenter(state.z);
   const backCurve = courseCenter(state.z + 12) - courseCenter(state.z);
-  const targetFov = 62 + Math.min(state.speed * 0.2, 5);
+  let targetFov = 62 + Math.min(state.speed * 0.2, 5);
+
+  switch (gameSettings.cameraAngle) {
+    case "close":
+      cameraTarget.set(state.x + forwardCurve * 0.25, height + 0.65, state.z - 2.2);
+      cameraPosition.set(
+        state.x + backCurve * 0.25 + 1.6,
+        height + 4.4 + state.airHeight * 0.2,
+        state.z + 7.8,
+      );
+      targetFov = 58 + Math.min(state.speed * 0.18, 5);
+      break;
+    case "high":
+      cameraTarget.set(state.x + forwardCurve * 0.4, height + 0.2, state.z - 8);
+      cameraPosition.set(
+        state.x + backCurve * 0.55 + 4,
+        height + 15 + state.airHeight * 0.25,
+        state.z + 23,
+      );
+      targetFov = 66 + Math.min(state.speed * 0.12, 3);
+      break;
+    case "front":
+      cameraTarget.set(state.x + forwardCurve * 0.15, height + 1.1, state.z + 2.4);
+      cameraPosition.set(
+        state.x - forwardCurve * 0.25 - 1.8,
+        height + 4.6 + state.airHeight * 0.2,
+        state.z - 9,
+      );
+      targetFov = 60 + Math.min(state.speed * 0.15, 4);
+      break;
+    case "side":
+      cameraTarget.set(state.x, height + 0.8, state.z - 1.2);
+      cameraPosition.set(
+        state.x + 10 + backCurve * 0.25,
+        height + 4.5 + state.airHeight * 0.2,
+        state.z + 3.5,
+      );
+      targetFov = 56 + Math.min(state.speed * 0.12, 4);
+      break;
+    default:
+      cameraTarget.set(state.x + forwardCurve * 0.35, height + 0.9, state.z - 4.2);
+      cameraPosition.set(
+        state.x + backCurve * 0.55 + 3.2,
+        height + 7.2 + state.airHeight * 0.25,
+        state.z + 13,
+      );
+  }
+
   camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 2.4, delta);
   camera.updateProjectionMatrix();
-  cameraTarget.set(state.x + forwardCurve * 0.35, height + 0.9, state.z - 4.2);
-  cameraPosition.set(
-    state.x + backCurve * 0.55 + 3.2,
-    height + 7.2 + state.airHeight * 0.25,
-    state.z + 13,
-  );
   camera.position.lerp(cameraPosition, 1 - Math.exp(-3.3 * delta));
   camera.lookAt(cameraTarget);
+}
+
+function updateSunPosition() {
+  const groundY = surfaceHeight(state.x, state.z);
+  sun.position.set(state.x - 30, groundY + 45, state.z + 36);
+  sun.target.position.set(state.x, groundY, state.z);
 }
 
 function animate() {
@@ -2071,6 +2459,7 @@ function animate() {
   }
 
   updateRemoteRacers(delta);
+  updateSunPosition();
   clouds.forEach((cloud) => {
     cloud.position.x += cloud.userData.speed * delta;
     if (cloud.position.x > 78) cloud.position.x = -78;
