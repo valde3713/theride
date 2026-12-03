@@ -10,6 +10,23 @@ const supabase = supabaseUrl && supabasePublishableKey
   : null;
 
 const SETTINGS_STORAGE_KEY = "the-ride-settings";
+const PLAYER_SAVE_KEY = "the-ride-player-save-v1";
+const DEFAULT_UPGRADES = {
+  speed: 0,
+  acceleration: 0,
+  steering: 0,
+  braking: 0,
+  jump: 0,
+  appearance: 0,
+};
+const UPGRADE_CATALOG = [
+  { id: "speed", titleKey: "upgrade.speed", descriptionKey: "upgrade.speedDescription", cost: 35, maxLevel: 5 },
+  { id: "acceleration", titleKey: "upgrade.acceleration", descriptionKey: "upgrade.accelerationDescription", cost: 30, maxLevel: 5 },
+  { id: "steering", titleKey: "upgrade.steering", descriptionKey: "upgrade.steeringDescription", cost: 30, maxLevel: 5 },
+  { id: "braking", titleKey: "upgrade.braking", descriptionKey: "upgrade.brakingDescription", cost: 25, maxLevel: 5 },
+  { id: "jump", titleKey: "upgrade.jump", descriptionKey: "upgrade.jumpDescription", cost: 35, maxLevel: 5 },
+  { id: "appearance", titleKey: "upgrade.appearance", descriptionKey: "upgrade.appearanceDescription", cost: 45, maxLevel: 4 },
+];
 const QUALITY_PRESETS = {
   low: { pixelRatio: 1, shadows: false, shadowMapSize: 512 },
   medium: { pixelRatio: 1.5, shadows: true, shadowMapSize: 1024 },
@@ -61,18 +78,17 @@ const TRACKS = [
     id: "bakke",
     name: "Bakkedalen",
     level: "BEGYNDER",
-    details: "En bred, rolig tur med bløde sving.",
-    length: 125,
-    turns: 1.45,
-    curve: 7,
-    laneHalfWidth: 19,
+    details: "En længere tur med bløde sving og flere forhindringer.",
+    length: 200,
+    turns: 1.7,
+    curve: 8,
+    laneHalfWidth: 17,
     treeSpacing: 14,
-    hazardSpacing: 30,
+    hazardSpacing: 23,
     flagSpacing: 21,
-    maxSpeed: 14,
-    snowflakes: 12,
-    drop: 8,
-    rolling: 0.45,
+    maxSpeed: 17,
+    drop: 10,
+    rolling: 0.7,
     steering: 1.5,
     steeringAssist: 0.7,
     acceleration: 0.65,
@@ -82,20 +98,19 @@ const TRACKS = [
     id: "skov",
     name: "Skovslalomet",
     level: "ØVET",
-    details: "Snoede passager mellem tætte grantræer.",
-    length: 170,
-    turns: 2.15,
-    curve: 10,
-    laneHalfWidth: 15,
+    details: "En længere slalom mellem grantræer og flere forhindringer.",
+    length: 280,
+    turns: 2.5,
+    curve: 12,
+    laneHalfWidth: 13.5,
     treeSpacing: 10,
-    hazardSpacing: 22,
-    flagSpacing: 24,
-    maxSpeed: 18,
-    snowflakes: 15,
-    drop: 10.5,
+    hazardSpacing: 17,
+    flagSpacing: 20,
+    maxSpeed: 21,
+    drop: 13,
     rolling: 0.9,
     steering: 1.35,
-    steeringAssist: 0.32,
+    steeringAssist: 0.26,
     acceleration: 0.8,
     braking: 8.4,
   },
@@ -103,20 +118,19 @@ const TRACKS = [
     id: "fjeld",
     name: "Fjeldfaldet",
     level: "EKSPERT",
-    details: "Den lange, hurtige rute med skarpe sving.",
-    length: 215,
-    turns: 3,
-    curve: 13,
-    laneHalfWidth: 12.5,
+    details: "En meget lang og hurtig rute med skarpe sving og tættere forhindringer.",
+    length: 370,
+    turns: 3.5,
+    curve: 15,
+    laneHalfWidth: 11,
     treeSpacing: 7.5,
-    hazardSpacing: 15,
-    flagSpacing: 26,
-    maxSpeed: 21,
-    snowflakes: 18,
-    drop: 13,
+    hazardSpacing: 12,
+    flagSpacing: 22,
+    maxSpeed: 25,
+    drop: 17,
     rolling: 1.5,
     steering: 1.1,
-    steeringAssist: 0.14,
+    steeringAssist: 0.1,
     acceleration: 1,
     braking: 8.8,
   },
@@ -174,6 +188,7 @@ const mat = {
   runner: new THREE.MeshStandardMaterial({ color: "#e54f5d", roughness: 0.42, metalness: 0.16 }),
   wood: new THREE.MeshStandardMaterial({ color: "#a86643", roughness: 0.7 }),
   coat: new THREE.MeshStandardMaterial({ color: "#ed6f5c", roughness: 0.54 }),
+  hat: new THREE.MeshStandardMaterial({ color: "#ffd166", roughness: 0.6 }),
   trim: new THREE.MeshStandardMaterial({ color: "#fff4df", roughness: 0.5 }),
   pine: new THREE.MeshStandardMaterial({ color: "#356d65", roughness: 0.9 }),
   pineLight: new THREE.MeshStandardMaterial({ color: "#4b8c7d", roughness: 0.9 }),
@@ -351,7 +366,7 @@ function makeRider() {
 
   const hat = new THREE.Mesh(
     new THREE.SphereGeometry(0.25, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: "#ffd166", roughness: 0.6 }),
+    mat.hat,
   );
   hat.position.set(0, 1.46, -0.06);
   rider.add(hat);
@@ -534,26 +549,6 @@ for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 17) {
   }
 }
 
-function makeSnowflake(x, z) {
-  const group = new THREE.Group();
-  const core = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.31, 0),
-    mat.gold,
-  );
-  core.castShadow = true;
-  group.add(core);
-  group.position.set(x, surfaceHeight(x, z) + 1.05, z);
-  scene.add(group);
-  snowflakes.push({ group, x, z, collected: false, phase: Math.random() * Math.PI * 2 });
-}
-
-const snowflakes = [];
-for (let index = 0; index < activeTrack.snowflakes; index += 1) {
-  const z = -20 - index * ((activeTrack.length - 40) / (activeTrack.snowflakes - 1));
-  const x = courseCenter(z) + Math.sin(index * 1.8) * activeTrack.laneHalfWidth * 0.34;
-  makeSnowflake(x, z);
-}
-
 const flags = [];
 for (let z = -28; z > COURSE_END_Z + 8; z -= activeTrack.flagSpacing) {
   for (const side of [-1, 1]) {
@@ -645,7 +640,7 @@ const state = {
   spinRotation: 0,
   airborneTrickPoints: 0,
   trickPoints: 0,
-  score: 0,
+  coinsEarned: 0,
   x: courseCenter(-10),
   z: -10,
   speed: 0,
@@ -658,6 +653,8 @@ const state = {
 const playerSessionId = globalThis.crypto?.randomUUID?.()
   ?? `player-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let isGuest = false;
+let playerProgress = { coins: 0, upgrades: { ...DEFAULT_UPGRADES } };
+let currentProgressOwner = null;
 let multiplayerChannel = null;
 let multiplayerMode = null;
 let lastOnlineBroadcast = 0;
@@ -669,8 +666,6 @@ let elapsed = 0;
 
 const messageElement = document.querySelector("#message");
 const scoreElement = document.querySelector("#score");
-const scoreTotalElement = document.querySelector("#score-total");
-const finalScoreTotalElement = document.querySelector("#final-score-total");
 const modeElement = document.querySelector("#mode");
 const trickStatusElement = document.querySelector("#trick-status");
 const progressElement = document.querySelector("#progress");
@@ -679,6 +674,7 @@ const menuScreen = document.querySelector("#menu-screen");
 const authPanel = document.querySelector("#auth-panel");
 const trackSelectPanel = document.querySelector("#track-select-panel");
 const settingsPanel = document.querySelector("#settings-panel");
+const shopPanel = document.querySelector("#shop-panel");
 const authForm = document.querySelector("#auth-form");
 const authUsernameGroup = document.querySelector("#auth-username-group");
 const authUsername = document.querySelector("#auth-username");
@@ -711,6 +707,8 @@ let authMode = "login";
 let currentMessage = { key: "hud.chooseCourse", values: {}, seconds: 2.4 };
 let currentAuthMessage = null;
 let currentOnlineMessage = null;
+let currentShopMessage = null;
+let currentLegalTab = "terms";
 
 function setAuthMessage(key, values = {}) {
   currentAuthMessage = { key, values };
@@ -720,6 +718,151 @@ function setAuthMessage(key, values = {}) {
 function setOnlineMessage(key, values = {}) {
   currentOnlineMessage = { key, values };
   onlineStatus.textContent = translate(key, values);
+}
+
+function setShopMessage(key, values = {}) {
+  currentShopMessage = { key, values };
+  document.querySelector("#shop-status").textContent = translate(key, values);
+}
+
+function getProgressOwner() {
+  return isGuest ? "guest" : authUser?.id ?? null;
+}
+
+function loadPlayerProgress(owner) {
+  const defaults = { coins: 0, upgrades: { ...DEFAULT_UPGRADES } };
+  try {
+    const saved = JSON.parse(localStorage.getItem(`${PLAYER_SAVE_KEY}:${owner}`) ?? "null");
+    if (!saved || typeof saved !== "object") return defaults;
+    const upgrades = { ...DEFAULT_UPGRADES };
+    for (const definition of UPGRADE_CATALOG) {
+      const level = saved.upgrades?.[definition.id];
+      if (Number.isInteger(level)) {
+        upgrades[definition.id] = THREE.MathUtils.clamp(level, 0, definition.maxLevel);
+      }
+    }
+    return {
+      coins: Number.isSafeInteger(saved.coins) && saved.coins >= 0 ? saved.coins : 0,
+      upgrades,
+    };
+  } catch (error) {
+    console.warn("Could not load saved game progress:", error);
+    return defaults;
+  }
+}
+
+function savePlayerProgress() {
+  const owner = getProgressOwner();
+  if (!owner) return false;
+  try {
+    localStorage.setItem(`${PLAYER_SAVE_KEY}:${owner}`, JSON.stringify(playerProgress));
+    return true;
+  } catch (error) {
+    console.error("Could not save game progress:", error);
+    return false;
+  }
+}
+
+function getUpgradeLevel(id) {
+  return playerProgress.upgrades[id] ?? 0;
+}
+
+function getUpgradeCost(definition) {
+  return Math.round(definition.cost * 1.65 ** getUpgradeLevel(definition.id));
+}
+
+function updateWalletDisplay() {
+  const balance = String(playerProgress.coins);
+  document.querySelector("#wallet-balance").textContent = balance;
+  document.querySelector("#hud-wallet").textContent = balance;
+}
+
+function applyPlayerAppearance() {
+  const styles = [
+    { coat: "#ed6f5c", sled: "#e54f5d", hat: "#ffd166" },
+    { coat: "#4b79ae", sled: "#4f91cc", hat: "#f6f7ff" },
+    { coat: "#378c73", sled: "#3fa080", hat: "#ffc85c" },
+    { coat: "#805bad", sled: "#9068bd", hat: "#f2c8e8" },
+    { coat: "#414e59", sled: "#e3a83c", hat: "#df5f68" },
+  ];
+  const style = styles[getUpgradeLevel("appearance")];
+  mat.coat.color.set(style.coat);
+  mat.runner.color.set(style.sled);
+  mat.hat.color.set(style.hat);
+}
+
+function renderUpgradeShop() {
+  const list = document.querySelector("#upgrade-list");
+  if (!list) return;
+  list.replaceChildren();
+  for (const definition of UPGRADE_CATALOG) {
+    const level = getUpgradeLevel(definition.id);
+    const atMaximum = level >= definition.maxLevel;
+    const cost = getUpgradeCost(definition);
+    const card = document.createElement("article");
+    card.className = "upgrade-card";
+    const title = document.createElement("h4");
+    title.textContent = translate(definition.titleKey);
+    const description = document.createElement("p");
+    description.textContent = translate(definition.descriptionKey);
+    const levelLabel = document.createElement("span");
+    levelLabel.className = "upgrade-level";
+    levelLabel.textContent = translate("shop.level", { level, maxLevel: definition.maxLevel });
+    const buyButton = document.createElement("button");
+    buyButton.type = "button";
+    buyButton.disabled = atMaximum || playerProgress.coins < cost;
+    buyButton.textContent = translate(atMaximum ? "shop.maxLevel" : "shop.buy", { cost });
+    buyButton.addEventListener("click", () => buyUpgrade(definition));
+    card.append(title, description, levelLabel, buyButton);
+    list.append(card);
+  }
+}
+
+function loadProgressForCurrentPlayer() {
+  const owner = getProgressOwner();
+  if (!owner || owner === currentProgressOwner) return;
+  currentProgressOwner = owner;
+  playerProgress = loadPlayerProgress(owner);
+  updateWalletDisplay();
+  applyPlayerAppearance();
+  renderUpgradeShop();
+}
+
+function buyUpgrade(definition) {
+  const level = getUpgradeLevel(definition.id);
+  if (level >= definition.maxLevel) return;
+  const cost = getUpgradeCost(definition);
+  if (playerProgress.coins < cost) {
+    setShopMessage("shop.notEnoughCoins");
+    return;
+  }
+  playerProgress.coins -= cost;
+  playerProgress.upgrades[definition.id] = level + 1;
+  if (!savePlayerProgress()) {
+    playerProgress.coins += cost;
+    playerProgress.upgrades[definition.id] = level;
+    setShopMessage("shop.saveError");
+    return;
+  }
+  updateWalletDisplay();
+  applyPlayerAppearance();
+  renderUpgradeShop();
+  setShopMessage("shop.upgradeBought");
+}
+
+function awardRoundCoins() {
+  const trickBonus = Math.floor(state.trickPoints / 100);
+  const reward = 5 + trickBonus;
+  playerProgress.coins += reward;
+  state.coinsEarned = reward;
+  if (!savePlayerProgress()) {
+    playerProgress.coins -= reward;
+    state.coinsEarned = 0;
+    setMessage("shop.saveError");
+    return;
+  }
+  updateWalletDisplay();
+  renderUpgradeShop();
 }
 
 function getAuthErrorMessage(error) {
@@ -949,8 +1092,6 @@ async function startOnlineRace() {
 }
 
 document.querySelector("#selected-track-name").textContent = activeTrack.name;
-scoreTotalElement.textContent = String(activeTrack.snowflakes);
-finalScoreTotalElement.textContent = String(activeTrack.snowflakes);
 document.querySelectorAll(".track-card").forEach((card) => {
   const selected = card.dataset.track === activeTrack.id;
   card.classList.toggle("selected", selected);
@@ -976,6 +1117,7 @@ function updateAuthPanel(user) {
   document.querySelector("#sign-out").textContent =
     translate(isGuest ? "account.guestLogout" : "account.logout");
   if (canPlay) {
+    loadProgressForCurrentPlayer();
     const displayName = user?.user_metadata?.display_name;
     document.querySelector("#account-name").textContent =
       isGuest
@@ -999,6 +1141,7 @@ function updateAuthPanel(user) {
     document.querySelector("#start-game-label").textContent = translate("menu.start");
     winScreen.classList.add("hidden");
     settingsPanel.classList.add("hidden");
+    shopPanel.classList.add("hidden");
     menuScreen.classList.remove("hidden");
   }
 }
@@ -1103,15 +1246,22 @@ function applyLanguage() {
   if (currentOnlineMessage) {
     onlineStatus.textContent = translate(currentOnlineMessage.key, currentOnlineMessage.values);
   }
+  if (currentShopMessage) {
+    document.querySelector("#shop-status").textContent =
+      translate(currentShopMessage.key, currentShopMessage.values);
+  }
   if (state.aiRace && state.won) {
     raceResult.textContent = translate(
       aiRacers.some((opponent) => opponent.finished) ? "win.aiWinner" : "win.playerWinner",
     );
   }
+  updateLegalContent();
   if (!trickStatusElement.classList.contains("hidden")) {
     trickStatusElement.textContent = getTrickStatusText();
   }
   usernameMessage.textContent = "";
+  updateWalletDisplay();
+  renderUpgradeShop();
 }
 
 function showSettings() {
@@ -1120,11 +1270,71 @@ function showSettings() {
   settingsPanel.classList.remove("hidden");
 }
 
+function showShop() {
+  if (!authUser && !isGuest) return;
+  trackSelectPanel.classList.add("hidden");
+  settingsPanel.classList.add("hidden");
+  shopPanel.classList.remove("hidden");
+  updateWalletDisplay();
+  renderUpgradeShop();
+}
+
+function updateLegalContent() {
+  const termsSelected = currentLegalTab === "terms";
+  document.querySelector("#legal-terms").classList.toggle("hidden", !termsSelected);
+  document.querySelector("#legal-privacy").classList.toggle("hidden", termsSelected);
+  document.querySelector("#legal-terms-tab").classList.toggle("active", termsSelected);
+  document.querySelector("#legal-privacy-tab").classList.toggle("active", !termsSelected);
+  document.querySelector("#legal-terms-tab").setAttribute("aria-selected", String(termsSelected));
+  document.querySelector("#legal-privacy-tab").setAttribute("aria-selected", String(!termsSelected));
+  document.querySelector("#legal-title").textContent =
+    translate(termsSelected ? "legal.termsTitle" : "legal.privacyTitle");
+}
+
+function showLegal(tab) {
+  currentLegalTab = tab;
+  menuScreen.classList.add("hidden");
+  document.querySelector("#legal-screen").classList.remove("hidden");
+  updateLegalContent();
+}
+
+function closeLegal() {
+  document.querySelector("#legal-screen").classList.add("hidden");
+  menuScreen.classList.remove("hidden");
+}
+
 document.querySelector("#open-settings").addEventListener("click", showSettings);
+document.querySelector("#open-shop").addEventListener("click", showShop);
 document.querySelector("#settings-back").addEventListener("click", () => {
   settingsPanel.classList.add("hidden");
   trackSelectPanel.classList.remove("hidden");
 });
+document.querySelector("#shop-back").addEventListener("click", () => {
+  shopPanel.classList.add("hidden");
+  trackSelectPanel.classList.remove("hidden");
+});
+function selectShopTab(tab) {
+  const coinsSelected = tab === "coins";
+  document.querySelector("#coin-shop").classList.toggle("hidden", !coinsSelected);
+  document.querySelector("#dkk-shop").classList.toggle("hidden", coinsSelected);
+  document.querySelector("#shop-coins-tab").classList.toggle("active", coinsSelected);
+  document.querySelector("#shop-dkk-tab").classList.toggle("active", !coinsSelected);
+  document.querySelector("#shop-coins-tab").setAttribute("aria-selected", String(coinsSelected));
+  document.querySelector("#shop-dkk-tab").setAttribute("aria-selected", String(!coinsSelected));
+}
+
+document.querySelector("#shop-coins-tab").addEventListener("click", () => {
+  selectShopTab("coins");
+});
+document.querySelector("#shop-dkk-tab").addEventListener("click", () => {
+  selectShopTab("dkk");
+});
+selectShopTab("coins");
+document.querySelector("#open-terms").addEventListener("click", () => showLegal("terms"));
+document.querySelector("#open-privacy").addEventListener("click", () => showLegal("privacy"));
+document.querySelector("#legal-terms-tab").addEventListener("click", () => showLegal("terms"));
+document.querySelector("#legal-privacy-tab").addEventListener("click", () => showLegal("privacy"));
+document.querySelector("#close-legal").addEventListener("click", closeLegal);
 
 volumeSlider.value = String(gameSettings.volume);
 volumeValue.value = `${gameSettings.volume}%`;
@@ -1535,7 +1745,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.spinRotation = 0;
   state.airborneTrickPoints = 0;
   state.trickPoints = 0;
-  state.score = 0;
+  state.coinsEarned = 0;
   state.speed = 0;
   state.steering = 0;
   state.lateralVelocity = 0;
@@ -1546,10 +1756,6 @@ function restartGame({ aiRace = false, online = false } = {}) {
   sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
   sled.rotation.set(0, 0, 0);
   resetAiRacers(aiRace);
-  snowflakes.forEach((flake) => {
-    flake.collected = false;
-    flake.group.visible = true;
-  });
   scoreElement.textContent = "0";
   trickStatusElement.textContent = translate("hud.trickPoints", { points: 0 });
   trickStatusElement.classList.add("hidden");
@@ -1584,7 +1790,12 @@ function showMainMenu() {
 
 window.addEventListener("keydown", (event) => {
   if (event.code === "Escape") {
-    if (!settingsPanel.classList.contains("hidden")) {
+    if (!document.querySelector("#legal-screen").classList.contains("hidden")) {
+      closeLegal();
+    } else if (!shopPanel.classList.contains("hidden")) {
+      shopPanel.classList.add("hidden");
+      trackSelectPanel.classList.remove("hidden");
+    } else if (!settingsPanel.classList.contains("hidden")) {
       settingsPanel.classList.add("hidden");
       trackSelectPanel.classList.remove("hidden");
     } else if (state.started && !state.won) {
@@ -1654,20 +1865,6 @@ document.querySelector("#resume-game").addEventListener("click", resumeGame);
 document.querySelector("#menu-from-win").addEventListener("click", showMainMenu);
 document.querySelector("#main-menu-button").addEventListener("click", showMainMenu);
 
-function collectSnowflakes() {
-  for (const flake of snowflakes) {
-    if (flake.collected) continue;
-    if (Math.hypot(state.x - flake.x, state.z - flake.z) < 1.35) {
-      flake.collected = true;
-      flake.group.visible = false;
-      state.score += 1;
-      scoreElement.textContent = String(state.score);
-      playChime([660]);
-      setMessage("message.snowflake");
-    }
-  }
-}
-
 function updateRiding(delta) {
   const left = keys.has(gameSettings.controls === "arrows" ? "ArrowLeft" : "KeyA")
     || keys.has("TouchLeft");
@@ -1686,20 +1883,24 @@ function updateRiding(delta) {
   );
   const gravityAcceleration = grade * 9.81;
   const aerodynamicDrag = 0.1 + state.speed * state.speed * 0.003;
+  const topSpeed = activeTrack.maxSpeed * (1 + getUpgradeLevel("speed") * 0.045);
   state.speed = clamp(
     state.speed + (
       gravityAcceleration
-      + activeTrack.acceleration * 0.65
+      + activeTrack.acceleration * (1 + getUpgradeLevel("acceleration") * 0.08) * 0.65
       + (push ? 1.7 : 0)
       - aerodynamicDrag
     ) * delta,
     0,
-    activeTrack.maxSpeed,
+    topSpeed,
   );
   if (brake) {
     state.speed = Math.max(
       0,
-      state.speed - (activeTrack.braking + Math.max(0, gravityAcceleration) * 0.4) * delta,
+      state.speed - (
+        activeTrack.braking * (1 + getUpgradeLevel("braking") * 0.08)
+        + Math.max(0, gravityAcceleration) * 0.4
+      ) * delta,
     );
   }
 
@@ -1711,6 +1912,7 @@ function updateRiding(delta) {
   state.lateralVelocity += state.steering
     * (0.95 + state.speed * 0.11)
     * activeTrack.steering
+    * (1 + getUpgradeLevel("steering") * 0.08)
     * delta;
   state.lateralVelocity *= Math.exp(-1.9 * delta);
   state.x += nextCenter - previousCenter;
@@ -1733,9 +1935,9 @@ function updateRiding(delta) {
     ));
     if (crossedRamp) {
       crossedRamp.used = true;
-      launchJump(11.5);
+      launchJump(11.5 * (1 + getUpgradeLevel("jump") * 0.07));
     } else if (state.jumpRequested) {
-      launchJump(8.8);
+      launchJump(8.8 * (1 + getUpgradeLevel("jump") * 0.07));
     }
   }
   state.jumpRequested = false;
@@ -1769,6 +1971,7 @@ function updateRiding(delta) {
       state.verticalVelocity = 0;
       if (state.airborneTrickPoints > 0) {
         state.trickPoints += state.airborneTrickPoints;
+        scoreElement.textContent = String(state.trickPoints);
         setMessage("message.trickLanded", { points: state.airborneTrickPoints });
         playChime([784, 988]);
       } else {
@@ -1820,14 +2023,14 @@ function updateRiding(delta) {
     surfaceHeight(state.x, state.z) + 0.03 + state.airHeight,
     state.z,
   );
-  collectSnowflakes();
   updateModeLabel();
   progressElement.style.width = `${Math.round(clamp((-state.z - 10) / (Math.abs(COURSE_END_Z) - 10), 0, 1) * 100)}%`;
 
   if (state.z < COURSE_END_Z + 3) {
     state.won = true;
-    document.querySelector("#final-score").textContent = String(state.score);
     document.querySelector("#final-trick-score").textContent = String(state.trickPoints);
+    awardRoundCoins();
+    document.querySelector("#final-coins-earned").textContent = String(state.coinsEarned);
     if (state.aiRace) {
       const aiWon = aiRacers.some((opponent) => opponent.finished);
       raceResult.textContent = translate(aiWon ? "win.aiWinner" : "win.playerWinner");
@@ -1868,11 +2071,6 @@ function animate() {
   }
 
   updateRemoteRacers(delta);
-  snowflakes.forEach((flake) => {
-    if (flake.collected) return;
-    flake.group.rotation.y += delta * 1.3;
-    flake.group.position.y = surfaceHeight(flake.x, flake.z) + 1.05 + Math.sin(elapsed * 2.2 + flake.phase) * 0.16;
-  });
   clouds.forEach((cloud) => {
     cloud.position.x += cloud.userData.speed * delta;
     if (cloud.position.x > 78) cloud.position.x = -78;

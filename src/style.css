@@ -919,6 +919,215 @@ kbd {
   pointer-events: none;
 }
 
+.shop-panel {
+  margin-top: 24px;
+  padding: 23px;
+  border: 1px solid #dceaf0;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.shop-wallet {
+  margin: 0 0 14px;
+  color: #52778a;
+  font-size: 13px;
+}
+
+.shop-wallet strong {
+  color: #d89619;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 20px;
+}
+
+.shop-tabs,
+.legal-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.shop-tabs button,
+.legal-tabs button,
+#shop-back,
+#dkk-checkout,
+.legal-links button,
+#close-legal {
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid #d6e5ec;
+  border-radius: 9px;
+  background: #f7fbfd;
+  color: #456b80;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.shop-tabs button.active,
+.legal-tabs button.active {
+  border-color: #1d9e86;
+  background: #e9f8f3;
+  color: #187b69;
+}
+
+.shop-panel > p,
+#dkk-shop p,
+#shop-status {
+  color: #6b8795;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.upgrade-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 13px;
+}
+
+.upgrade-card {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 15px;
+  border: 1px solid #dceaf0;
+  border-radius: 13px;
+  background: #fbfdfe;
+}
+
+.upgrade-card h4,
+#dkk-shop h4 {
+  margin: 0;
+  color: #21475e;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 15px;
+}
+
+.upgrade-card p {
+  min-height: 34px;
+  color: #6b8795;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.upgrade-level {
+  color: #329984;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.upgrade-card button {
+  min-height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: #1d9e86;
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.upgrade-card button:disabled,
+#dkk-checkout:disabled {
+  border-color: #e1eaee;
+  background: #edf3f5;
+  color: #8ca1ab;
+  cursor: not-allowed;
+}
+
+#dkk-shop {
+  padding: 12px 0;
+}
+
+#dkk-shop h4 {
+  margin-bottom: 7px;
+}
+
+#dkk-checkout {
+  margin-top: 12px;
+}
+
+#shop-status {
+  min-height: 18px;
+  margin-top: 8px;
+}
+
+.legal-links {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid #e4eef3;
+}
+
+.legal-links button {
+  min-height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #668393;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#legal-screen {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  display: grid;
+  overflow-y: auto;
+  place-items: center;
+  padding: 20px;
+  background:
+    radial-gradient(ellipse at 75% 12%, rgb(255 255 255 / 62%), transparent 38%),
+    linear-gradient(145deg, #cceafb, #edf8fc 52%, #d2eee7);
+}
+
+#legal-screen.hidden {
+  display: none;
+}
+
+.legal-panel {
+  display: flex;
+  width: min(820px, 100%);
+  max-height: min(840px, calc(100dvh - 40px));
+  flex-direction: column;
+  padding: 26px;
+  border: 1px solid rgb(255 255 255 / 76%);
+  border-radius: 22px;
+  background: rgb(250 253 255 / 97%);
+  box-shadow: 0 28px 90px rgb(15 44 61 / 28%);
+}
+
+.legal-panel .settings-heading h2 {
+  margin-top: 4px;
+  color: #20475e;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 24px;
+  letter-spacing: -0.05em;
+}
+
+.legal-copy {
+  overflow-y: auto;
+  padding: 0 6px 6px 0;
+}
+
+.legal-copy p {
+  margin: 0 0 13px;
+  color: #5e7d8e;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.legal-copy h3 {
+  margin: 20px 0 6px;
+  color: #21475e;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 15px;
+}
+
 @media (pointer: coarse), (max-width: 700px) {
   #touch-controls {
     display: flex;
@@ -1076,6 +1285,28 @@ kbd {
 
   .account-actions {
     width: 100%;
+  }
+
+  .shop-panel {
+    margin-top: 17px;
+    padding: 16px;
+  }
+
+  .upgrade-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .legal-panel {
+    max-height: calc(100dvh - 28px);
+    padding: 19px 16px;
+  }
+
+  .legal-copy p {
+    font-size: 12px;
+  }
+
+  .legal-links {
+    flex-wrap: wrap;
   }
 
   .account-actions button {
