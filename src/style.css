@@ -851,6 +851,10 @@ kbd {
   text-decoration: none;
 }
 
+.android-download-link[hidden] {
+  display: none;
+}
+
 .android-download-link:hover {
   background: #eef6fa;
 }

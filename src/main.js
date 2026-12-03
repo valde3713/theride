@@ -12,7 +12,7 @@ const supabase = supabaseUrl && supabasePublishableKey
 
 const SETTINGS_STORAGE_KEY = "the-ride-settings";
 const PLAYER_SAVE_KEY = "the-ride-player-save-v2";
-const WORLD_SIZE_SCALE = 2;
+const WORLD_SIZE_SCALE = 3;
 const POP_CHARGE_SECONDS = 1.4;
 const POP_JUMP_BONUS = 8.5;
 const DEFAULT_UPGRADES = {
@@ -119,8 +119,11 @@ const TRACKS = [
     hazardSpacing: 23,
     flagSpacing: 21,
     maxSpeed: 17,
-    drop: 20,
-    rolling: 1.4,
+    drop: 120,
+    rolling: 2.2,
+    rampSpacing: 680,
+    rampPower: 25,
+    rampScale: 1,
     steering: 1.5,
     steeringAssist: 0.7,
     acceleration: 0.65,
@@ -139,8 +142,11 @@ const TRACKS = [
     hazardSpacing: 17,
     flagSpacing: 20,
     maxSpeed: 21,
-    drop: 26,
-    rolling: 1.8,
+    drop: 180,
+    rolling: 2.8,
+    rampSpacing: 860,
+    rampPower: 27,
+    rampScale: 1.15,
     steering: 1.35,
     steeringAssist: 0.26,
     acceleration: 0.8,
@@ -159,8 +165,11 @@ const TRACKS = [
     hazardSpacing: 12,
     flagSpacing: 22,
     maxSpeed: 25,
-    drop: 34,
-    rolling: 3,
+    drop: 260,
+    rolling: 3.8,
+    rampSpacing: 640,
+    rampPower: 48,
+    rampScale: 1.65,
     steering: 1.1,
     steeringAssist: 0.1,
     acceleration: 1,
@@ -246,8 +255,8 @@ const mat = {
     metalness: 0.3,
     roughness: 0.36,
   }),
-  cityRoad: new THREE.MeshStandardMaterial({ color: "#59656d", roughness: 0.94 }),
-  cityLine: new THREE.MeshStandardMaterial({ color: "#f1d88c", roughness: 0.75 }),
+  cityRoad: new THREE.MeshStandardMaterial({ color: "#edf6fb", roughness: 0.98 }),
+  cityLine: new THREE.MeshStandardMaterial({ color: "#d9e3e7", roughness: 0.9 }),
   cityRoof: new THREE.MeshStandardMaterial({ color: "#e8f4fa", roughness: 0.96 }),
   cityWindow: new THREE.MeshStandardMaterial({
     color: "#ffd994",
@@ -277,6 +286,17 @@ const mat = {
 const clamp = THREE.MathUtils.clamp;
 const smooth = (t) => t * t * (3 - 2 * t);
 const normalizeAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+const LANDING_ANGLE_TOLERANCE = Math.PI / 6;
+
+function isStableLanding(flipRotation, heading) {
+  const pitch = Math.abs(normalizeAngle(flipRotation));
+  const yaw = Math.abs(normalizeAngle(heading));
+  return pitch <= LANDING_ANGLE_TOLERANCE
+    && (
+      yaw <= LANDING_ANGLE_TOLERANCE
+      || Math.PI - yaw <= LANDING_ANGLE_TOLERANCE
+    );
+}
 
 function dampAngle(current, target, lambda, delta) {
   const difference = normalizeAngle(target - current);
@@ -682,12 +702,22 @@ function makeLog(x, z) {
 }
 
 function makeJumpRamp(x, z, side) {
-  const width = (activeTrack.id === "skov" ? 9 : 8) * WORLD_SIZE_SCALE;
+  const width = (activeTrack.id === "skov" ? 9 : 8)
+    * WORLD_SIZE_SCALE
+    * activeTrack.rampScale;
   const ramp = new THREE.Mesh(
-    new THREE.BoxGeometry(width, 1.1 * WORLD_SIZE_SCALE, 6.5 * WORLD_SIZE_SCALE),
+    new THREE.BoxGeometry(
+      width,
+      1.1 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+      6.5 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+    ),
     mat.ramp,
   );
-  ramp.position.set(x, surfaceHeight(x, z) + 0.42 * WORLD_SIZE_SCALE, z);
+  ramp.position.set(
+    x,
+    surfaceHeight(x, z) + 0.42 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+    z,
+  );
   ramp.rotation.x = 0.31;
   ramp.castShadow = true;
   ramp.receiveShadow = true;
@@ -695,12 +725,16 @@ function makeJumpRamp(x, z, side) {
   ramps.push({ x, z, width, used: false });
 
   const marker = new THREE.Mesh(
-    new THREE.ConeGeometry(0.24 * WORLD_SIZE_SCALE, 0.72 * WORLD_SIZE_SCALE, 5),
+    new THREE.ConeGeometry(
+      0.24 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+      0.72 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+      5,
+    ),
     mat.gold,
   );
   marker.position.set(
     x + side * (width * 0.58),
-    surfaceHeight(x, z) + 1.6 * WORLD_SIZE_SCALE,
+    surfaceHeight(x, z) + 1.6 * WORLD_SIZE_SCALE * activeTrack.rampScale,
     z,
   );
   marker.castShadow = true;
@@ -820,7 +854,7 @@ if (activeTrack.id === "skov") {
 for (
   let index = 0, z = -48;
   z > COURSE_END_Z + 15;
-  index += 1, z -= Math.max(55, activeTrack.length * 0.28)
+  index += 1, z -= activeTrack.rampSpacing
 ) {
   const side = index % 2 === 0 ? -1 : 1;
   const x = courseCenter(z) + side * activeTrack.laneHalfWidth * 0.18;
@@ -951,6 +985,7 @@ const state = {
   started: false,
   paused: false,
   won: false,
+  crashed: false,
   jumpRequested: false,
   popCharging: false,
   popCharge: 0,
@@ -998,7 +1033,8 @@ const modeElement = document.querySelector("#mode");
 const trickStatusElement = document.querySelector("#trick-status");
 const popStatusElement = document.querySelector("#pop-status");
 const androidDownloadLink = document.querySelector("#android-download-link");
-androidDownloadLink.hidden = Capacitor.isNativePlatform();
+if (Capacitor.isNativePlatform()) androidDownloadLink.remove();
+else androidDownloadLink.hidden = false;
 const progressElement = document.querySelector("#progress");
 const winScreen = document.querySelector("#win-screen");
 const menuScreen = document.querySelector("#menu-screen");
@@ -1664,6 +1700,10 @@ function advanceTrickRotation(axis, direction, delta) {
 
 function updateModeLabel() {
   document.body.classList.toggle("is-playing", state.started && !state.paused && !state.won);
+  if (state.crashed) {
+    modeElement.textContent = translate("hud.crashed");
+    return;
+  }
   if (!state.started && !state.paused) {
     modeElement.textContent = translate("hud.ready");
     return;
@@ -2262,6 +2302,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.started = true;
   state.paused = false;
   state.won = false;
+  state.crashed = false;
   state.aiRace = aiRace;
   state.onlineRace = online && Boolean(multiplayerChannel);
   state.jumpRequested = false;
@@ -2507,6 +2548,7 @@ function updateRiding(delta) {
     popStatusElement.hidden = true;
   }
   const previousZ = state.z;
+  let crashPose = null;
 
   const grade = clamp(
     (surfaceHeight(state.x, state.z + 1) - surfaceHeight(state.x, state.z - 1)) * 0.5,
@@ -2575,7 +2617,7 @@ function updateRiding(delta) {
       const cityJumpBoost = activeTrack.id === "skov" ? 1.12 : 1;
       const popCharge = state.popCharge;
       launchJump(
-        22.5
+        activeTrack.rampPower
           * cityJumpBoost
           * (1 + getUpgradeLevel("jump") * 0.07)
           * (1 + popCharge * 0.2),
@@ -2627,8 +2669,21 @@ function updateRiding(delta) {
       state.airHeight = 0;
       state.airborne = false;
       state.verticalVelocity = 0;
-      state.facingYaw = normalizeAngle(state.facingYaw + state.spinRotation);
-      if (state.airborneTrickPoints > 0) {
+      const landingFlip = state.flipRotation;
+      const landingHeading = normalizeAngle(state.facingYaw + state.spinRotation);
+      state.facingYaw = landingHeading;
+      if (!isStableLanding(landingFlip, landingHeading)) {
+        state.crashed = true;
+        state.started = false;
+        state.speed = 0;
+        state.steering = 0;
+        state.lateralVelocity = 0;
+        state.jumpRequested = false;
+        keys.clear();
+        resetPopCharge();
+        crashPose = { pitch: normalizeAngle(landingFlip) };
+        setMessage("message.badLanding");
+      } else if (state.airborneTrickPoints > 0) {
         state.trickPoints += state.airborneTrickPoints;
         scoreElement.textContent = String(state.trickPoints);
         setMessage("message.trickLanded", { points: state.airborneTrickPoints });
@@ -2659,8 +2714,9 @@ function updateRiding(delta) {
     -0.18,
     0.18,
   );
+  if (crashPose) sled.rotation.x += crashPose.pitch;
 
-  for (const obstacle of obstacles) {
+  for (const obstacle of state.crashed ? [] : obstacles) {
     if (state.airHeight > obstacle.height) continue;
     const distance = Math.hypot(state.x - obstacle.x, state.z - obstacle.z);
     if (distance < obstacle.radius + 0.55) {
@@ -2684,6 +2740,7 @@ function updateRiding(delta) {
   updateModeLabel();
   progressElement.style.width = `${Math.round(clamp((-state.z - 10) / (Math.abs(COURSE_END_Z) - 10), 0, 1) * 100)}%`;
 
+  if (state.crashed) return;
   if (state.z < COURSE_END_Z + 3) {
     state.won = true;
     updateModeLabel();
