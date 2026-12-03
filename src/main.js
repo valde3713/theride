@@ -10,7 +10,7 @@ const supabase = supabaseUrl && supabasePublishableKey
   : null;
 
 const SETTINGS_STORAGE_KEY = "the-ride-settings";
-const PLAYER_SAVE_KEY = "the-ride-player-save-v1";
+const PLAYER_SAVE_KEY = "the-ride-player-save-v2";
 const WORLD_SIZE_SCALE = 2;
 const POP_CHARGE_SECONDS = 1.4;
 const POP_JUMP_BONUS = 8.5;
