@@ -6,10 +6,10 @@
     <meta name="theme-color" content="#b7dff5" />
     <link rel="icon" type="image/png" href="/theride/logo.png" />
     <title data-i18n="page.title">The Ride — et lille vintereventyr</title>
-    <script type="module" crossorigin src="/theride/assets/index-jsvrTFK3.js"></script>
-    <link rel="modulepreload" crossorigin href="/theride/assets/three-bHd2ECZ9.js">
+    <script type="module" crossorigin src="/theride/assets/index-CsVGVuK_.js"></script>
+    <link rel="modulepreload" crossorigin href="/theride/assets/three-Dr0WO83W.js">
     <link rel="modulepreload" crossorigin href="/theride/assets/supabase-DGlJwokM.js">
-    <link rel="stylesheet" crossorigin href="/theride/assets/index-CzwDM49o.css">
+    <link rel="stylesheet" crossorigin href="/theride/assets/index-BJdIWSCx.css">
   </head>
   <body>
     <main id="game">
@@ -114,26 +114,28 @@
                 <span class="track-level" data-i18n="track.bakke.level">BEGYNDER</span>
                 <strong data-i18n="track.bakke.name">Bakkedalen</strong>
                 <span class="track-description" data-i18n="track.bakke.description">En længere tur med bløde sving og flere forhindringer.</span>
-                <span class="track-meta" data-i18n="track.bakke.meta">600 m · Begynder</span>
+                <span class="track-online"><span data-i18n="tracks.onlinePlayers">SPILLERE ONLINE</span><span data-track-player-count="bakke" aria-live="polite">—</span></span>
+                <span class="track-meta" data-i18n="track.bakke.meta">1200 m · Begynder</span>
               </button>
               <button class="track-card" type="button" data-track="skov">
                 <span class="track-level" data-i18n="track.skov.level">ØVET</span>
-                <strong data-i18n="track.skov.name">Skovslalomet</strong>
-                <span class="track-description" data-i18n="track.skov.description">En længere slalom mellem grantræer og flere forhindringer.</span>
-                <span class="track-meta" data-i18n="track.skov.meta">840 m · Øvet</span>
+                <strong data-i18n="track.skov.name">Byslalomet</strong>
+                <span class="track-description" data-i18n="track.skov.description">En ekstra lang slalom gennem en snedækket by.</span>
+                <span class="track-online"><span data-i18n="tracks.onlinePlayers">SPILLERE ONLINE</span><span data-track-player-count="skov" aria-live="polite">—</span></span>
+                <span class="track-meta" data-i18n="track.skov.meta">1680 m · Øvet</span>
               </button>
               <button class="track-card" type="button" data-track="fjeld">
                 <span class="track-level" data-i18n="track.fjeld.level">EKSPERT</span>
                 <strong data-i18n="track.fjeld.name">Fjeldfaldet</strong>
                 <span class="track-description" data-i18n="track.fjeld.description">En meget lang og hurtig rute med skarpe sving og tættere forhindringer.</span>
-                <span class="track-meta" data-i18n="track.fjeld.meta">1110 m · Ekspert</span>
+                <span class="track-online"><span data-i18n="tracks.onlinePlayers">SPILLERE ONLINE</span><span data-track-player-count="fjeld" aria-live="polite">—</span></span>
+                <span class="track-meta" data-i18n="track.fjeld.meta">2220 m · Ekspert</span>
               </button>
             </div>
             <div class="menu-footer">
               <p><kbd id="menu-steer-left">A</kbd><kbd id="menu-steer-right">D</kbd> <span data-i18n="controls.steer">styr</span>
                 <span>·</span> <kbd id="menu-push-key">W</kbd> <span data-i18n="controls.speed">fart</span> <kbd id="menu-brake-key">S</kbd> <span data-i18n="controls.brake">brems</span>
                 <br /><kbd>Space</kbd> <span data-i18n="controls.hop">hop</span> <kbd>Q</kbd> <span data-i18n="controls.backflip">backflip</span> <kbd>E</kbd> <span data-i18n="controls.spin">spin</span></p>
-              <button id="resume-game" class="hidden" type="button" data-i18n="menu.resume">Fortsæt turen</button>
               <button id="start-game" type="button"><span id="start-game-label" data-i18n="menu.start">Start turen</span> <span>→</span></button>
               <button id="ai-race" type="button" data-i18n="ai.start">Kør mod AI</button>
             </div>
@@ -200,6 +202,18 @@
                 <option value="low" data-i18n="settings.low">Lav</option>
                 <option value="medium" data-i18n="settings.medium">Mellem</option>
                 <option value="high" data-i18n="settings.high">Høj</option>
+                <option value="ultra" data-i18n="settings.ultra">Ultra</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <label for="camera-angle" data-i18n="settings.cameraAngle">Kameravinkel</label>
+              <select id="camera-angle">
+                <option value="chase" data-i18n="settings.cameraChase">Følg bagfra</option>
+                <option value="close" data-i18n="settings.cameraClose">Tæt på</option>
+                <option value="high" data-i18n="settings.cameraHigh">Højt over</option>
+                <option value="front" data-i18n="settings.cameraFront">Forfra</option>
+                <option value="side" data-i18n="settings.cameraSide">Fra siden</option>
               </select>
             </div>
 
@@ -257,6 +271,18 @@
             <button id="open-terms" type="button" data-i18n="legal.termsLink">Vilkår for brug</button>
             <button id="open-privacy" type="button" data-i18n="legal.privacyLink">Privatlivspolitik</button>
           </nav>
+        </div>
+      </section>
+
+      <section id="pause-screen" class="hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title" data-i18n-aria="pause.dialog">
+        <div class="pause-card">
+          <span class="eyebrow" data-i18n="pause.eyebrow">TUR PAUSESAT</span>
+          <h2 id="pause-title" data-i18n="pause.title">Pause</h2>
+          <p data-i18n="pause.description">Tag en pause. Din tur venter her.</p>
+          <div class="pause-actions">
+            <button id="resume-game" type="button" data-i18n="pause.resume">Fortsæt turen</button>
+            <button id="pause-main-menu" type="button" data-i18n="pause.menu">Til hovedmenu</button>
+          </div>
         </div>
       </section>
 
