@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { createClient } from "@supabase/supabase-js";
+import { Capacitor } from "@capacitor/core";
 import { translations } from "./translations.js";
 import "./style.css";
 
@@ -986,6 +987,8 @@ const scoreElement = document.querySelector("#score");
 const modeElement = document.querySelector("#mode");
 const trickStatusElement = document.querySelector("#trick-status");
 const popStatusElement = document.querySelector("#pop-status");
+const androidDownloadLink = document.querySelector("#android-download-link");
+androidDownloadLink.hidden = Capacitor.isNativePlatform();
 const progressElement = document.querySelector("#progress");
 const winScreen = document.querySelector("#win-screen");
 const menuScreen = document.querySelector("#menu-screen");

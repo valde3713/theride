@@ -831,6 +831,23 @@ kbd {
   color: #9bb1bd;
 }
 
+.android-download-link {
+  display: inline-flex;
+  justify-content: center;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid #d6e5ec;
+  border-radius: 10px;
+  color: #31596e;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.android-download-link:hover {
+  background: #eef6fa;
+}
+
 #start-game {
   flex: 0 0 auto;
   padding: 13px 20px;
@@ -1347,6 +1364,10 @@ kbd {
 
   .menu-footer p {
     font-size: 10px;
+  }
+
+  .android-download-link {
+    width: 100%;
   }
 
   #start-game {
