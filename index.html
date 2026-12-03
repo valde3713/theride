@@ -136,13 +136,25 @@
               </button>
             </div>
             <div class="menu-footer">
-              <p><kbd id="menu-steer-left">A</kbd><kbd id="menu-steer-right">D</kbd> <span data-i18n="controls.steer">styr</span>
+              <p id="menu-keyboard-help"><kbd id="menu-steer-left">A</kbd><kbd id="menu-steer-right">D</kbd> <span data-i18n="controls.steer">styr</span>
                 <span>·</span> <kbd id="menu-push-key">W</kbd> <span data-i18n="controls.speed">fart</span> <kbd id="menu-brake-key">S</kbd> <span data-i18n="controls.brake">brems</span>
                 <br /><kbd>Space</kbd> <span data-i18n="controls.pop">POP</span> <kbd>Q</kbd> <span data-i18n="controls.backflip">backflip</span> <kbd>E</kbd> <span data-i18n="controls.spin">spin</span>
                 <br /><span data-i18n="controls.popHint">Hold Space, and release for a higher Pop.</span>
                 <br /><span data-i18n="controls.airTricks">I luften: op/ned = flips · venstre/højre = spins</span></p>
+              <p id="menu-touch-help" data-i18n="controls.touchHelp">Brug joysticket til at styre og knapperne til hop og tricks.</p>
               <button id="start-game" type="button"><span id="start-game-label" data-i18n="menu.start">Start turen</span> <span>→</span></button>
-              <button id="ai-race" type="button" data-i18n="ai.start">Kør mod AI</button>
+              <div class="ai-race-options">
+                <label class="ai-difficulty-control" for="ai-difficulty">
+                  <span data-i18n="ai.difficulty">AI-sværhedsgrad</span>
+                  <select id="ai-difficulty">
+                    <option value="easy" data-i18n="ai.easy">Nem</option>
+                    <option value="medium" data-i18n="ai.medium">Mellem</option>
+                    <option value="hard" data-i18n="ai.hard">Svær</option>
+                    <option value="expert" data-i18n="ai.expert">Ekspert</option>
+                  </select>
+                </label>
+                <button id="ai-race" type="button" data-i18n="ai.start">Kør mod AI</button>
+              </div>
             </div>
             <section id="online-panel" class="online-panel" aria-labelledby="online-title">
               <div class="online-heading">
@@ -222,11 +234,20 @@
               </select>
             </div>
 
-            <div class="setting-row">
+            <div id="keyboard-control-setting" class="setting-row">
               <label for="control-layout" data-i18n="settings.keyboard">Tastaturstyring</label>
               <select id="control-layout">
                 <option value="wasd" data-i18n="settings.wasd">WASD</option>
                 <option value="arrows" data-i18n="settings.arrows">Piletaster</option>
+              </select>
+            </div>
+
+            <div id="touch-control-setting" class="setting-row">
+              <label for="touch-control-size" data-i18n="settings.touchControlSize">Størrelse på mobil/tabletknapper</label>
+              <select id="touch-control-size">
+                <option value="small" data-i18n="settings.touchSmall">Lille</option>
+                <option value="medium" data-i18n="settings.touchMedium">Mellem</option>
+                <option value="large" data-i18n="settings.touchLarge">Stor</option>
               </select>
             </div>
 
@@ -257,18 +278,9 @@
               <button id="shop-back" type="button" data-i18n="settings.back">Tilbage</button>
             </div>
             <p class="shop-wallet"><span data-i18n="shop.balance">Din saldo:</span> <strong id="wallet-balance">0</strong> <span data-i18n="shop.coins">coins</span></p>
-            <div class="shop-tabs" role="tablist">
-              <button id="shop-coins-tab" class="active" type="button" role="tab" data-i18n="shop.coinsTab">Coin-opgraderinger</button>
-              <button id="shop-dkk-tab" type="button" role="tab" data-i18n="shop.dkkTab">DKK-butik</button>
-            </div>
             <div id="coin-shop">
               <p data-i18n="shop.description">Tjen coins ved at gennemføre runder og lande tricks.</p>
               <div id="upgrade-list" class="upgrade-grid"></div>
-            </div>
-            <div id="dkk-shop" class="hidden">
-              <h4 data-i18n="shop.dkkTitle">Rigtige penge — kommer senere</h4>
-              <p data-i18n="shop.dkkDescription">Betaling er ikke slået til. DKK-butikken kan tilføjes senere med sikker betaling.</p>
-              <button id="dkk-checkout" type="button" disabled data-i18n="shop.paymentsDisabled">Betaling ikke tilgængelig</button>
             </div>
             <p id="shop-status" role="status" aria-live="polite"></p>
           </section>

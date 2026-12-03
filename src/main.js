@@ -43,6 +43,12 @@ const UPGRADE_CATALOG = [
   { id: "protection", titleKey: "upgrade.protection", descriptionKey: "upgrade.protectionDescription", cost: 32, maxLevel: 5 },
   { id: "coinBonus", titleKey: "upgrade.coinBonus", descriptionKey: "upgrade.coinBonusDescription", cost: 45, maxLevel: 5 },
 ];
+const AI_DIFFICULTY_MULTIPLIERS = {
+  easy: 0.75,
+  medium: 0.9,
+  hard: 1,
+  expert: 1.15,
+};
 const QUALITY_PRESETS = {
   low: { pixelRatio: 1, shadows: false, shadowMapSize: 512 },
   medium: { pixelRatio: 1.5, shadows: true, shadowMapSize: 1024 },
@@ -59,6 +65,8 @@ function loadGameSettings() {
     musicVolume: 30,
     graphics: "medium",
     controls: "wasd",
+    touchControlSize: "medium",
+    aiDifficulty: "medium",
     language: "da",
     cameraAngle: "chase",
   };
@@ -72,6 +80,12 @@ function loadGameSettings() {
         : defaults.musicVolume,
       graphics: Object.hasOwn(QUALITY_PRESETS, saved.graphics) ? saved.graphics : defaults.graphics,
       controls: saved.controls === "arrows" ? "arrows" : defaults.controls,
+      touchControlSize: ["small", "medium", "large"].includes(saved.touchControlSize)
+        ? saved.touchControlSize
+        : defaults.touchControlSize,
+      aiDifficulty: Object.hasOwn(AI_DIFFICULTY_MULTIPLIERS, saved.aiDifficulty)
+        ? saved.aiDifficulty
+        : defaults.aiDifficulty,
       language: saved.language === "en" ? "en" : defaults.language,
       cameraAngle: CAMERA_ANGLES.includes(saved.cameraAngle) ? saved.cameraAngle : defaults.cameraAngle,
     };
@@ -81,6 +95,10 @@ function loadGameSettings() {
 }
 
 const gameSettings = loadGameSettings();
+document.documentElement.classList.toggle(
+  "touch-device",
+  navigator.maxTouchPoints > 0 || window.matchMedia("(pointer: coarse)").matches,
+);
 let audioContext = null;
 let masterGain = null;
 let musicGain = null;
@@ -92,7 +110,8 @@ function translate(key, values = {}) {
 }
 
 function getControlsLabel() {
-  const usesTouchControls = window.matchMedia("(pointer: coarse), (max-width: 700px)").matches;
+  const usesTouchControls = navigator.maxTouchPoints > 0
+    || window.matchMedia("(pointer: coarse), (max-width: 700px)").matches;
   const controlKey = usesTouchControls
     ? "touch.joystick"
     : gameSettings.controls === "arrows"
@@ -986,6 +1005,9 @@ const state = {
   paused: false,
   won: false,
   crashed: false,
+  respawnTimer: 0,
+  respawnX: 0,
+  respawnZ: 0,
   jumpRequested: false,
   popCharging: false,
   popCharge: 0,
@@ -1061,6 +1083,8 @@ const musicValue = document.querySelector("#music-value");
 const graphicsQuality = document.querySelector("#graphics-quality");
 const cameraAngleSelect = document.querySelector("#camera-angle");
 const controlLayout = document.querySelector("#control-layout");
+const touchControlSizeSelect = document.querySelector("#touch-control-size");
+const aiDifficultySelect = document.querySelector("#ai-difficulty");
 const languageSelect = document.querySelector("#language-select");
 const authLanguageSelect = document.querySelector("#auth-language-select");
 const accountLabel = document.querySelector("#account-label");
@@ -1621,6 +1645,8 @@ function updateAuthPanel(user) {
     state.started = false;
     state.paused = false;
     state.won = false;
+    state.crashed = false;
+    state.respawnTimer = 0;
     document.querySelector("#start-game-label").textContent = translate("menu.start");
     winScreen.classList.add("hidden");
     settingsPanel.classList.add("hidden");
@@ -1838,23 +1864,6 @@ document.querySelector("#shop-back").addEventListener("click", () => {
   shopPanel.classList.add("hidden");
   trackSelectPanel.classList.remove("hidden");
 });
-function selectShopTab(tab) {
-  const coinsSelected = tab === "coins";
-  document.querySelector("#coin-shop").classList.toggle("hidden", !coinsSelected);
-  document.querySelector("#dkk-shop").classList.toggle("hidden", coinsSelected);
-  document.querySelector("#shop-coins-tab").classList.toggle("active", coinsSelected);
-  document.querySelector("#shop-dkk-tab").classList.toggle("active", !coinsSelected);
-  document.querySelector("#shop-coins-tab").setAttribute("aria-selected", String(coinsSelected));
-  document.querySelector("#shop-dkk-tab").setAttribute("aria-selected", String(!coinsSelected));
-}
-
-document.querySelector("#shop-coins-tab").addEventListener("click", () => {
-  selectShopTab("coins");
-});
-document.querySelector("#shop-dkk-tab").addEventListener("click", () => {
-  selectShopTab("dkk");
-});
-selectShopTab("coins");
 document.querySelector("#open-terms").addEventListener("click", () => showLegal("terms"));
 document.querySelector("#open-privacy").addEventListener("click", () => showLegal("privacy"));
 document.querySelector("#legal-terms-tab").addEventListener("click", () => showLegal("terms"));
@@ -1868,6 +1877,9 @@ musicValue.value = `${gameSettings.musicVolume}%`;
 graphicsQuality.value = gameSettings.graphics;
 cameraAngleSelect.value = gameSettings.cameraAngle;
 controlLayout.value = gameSettings.controls;
+touchControlSizeSelect.value = gameSettings.touchControlSize;
+document.body.dataset.touchControlSize = gameSettings.touchControlSize;
+aiDifficultySelect.value = gameSettings.aiDifficulty;
 languageSelect.value = gameSettings.language;
 authLanguageSelect.value = gameSettings.language;
 updateControlLabels();
@@ -1913,6 +1925,23 @@ cameraAngleSelect.addEventListener("change", () => {
 controlLayout.addEventListener("change", () => {
   gameSettings.controls = controlLayout.value;
   updateControlLabels();
+  saveGameSettings();
+});
+
+touchControlSizeSelect.addEventListener("change", () => {
+  gameSettings.touchControlSize = touchControlSizeSelect.value;
+  document.body.dataset.touchControlSize = gameSettings.touchControlSize;
+  saveGameSettings();
+});
+
+aiDifficultySelect.addEventListener("change", () => {
+  gameSettings.aiDifficulty = Object.hasOwn(
+    AI_DIFFICULTY_MULTIPLIERS,
+    aiDifficultySelect.value,
+  )
+    ? aiDifficultySelect.value
+    : "medium";
+  aiDifficultySelect.value = gameSettings.aiDifficulty;
   saveGameSettings();
 });
 
@@ -2228,11 +2257,37 @@ function resetAiRacers(enabled) {
   }
 }
 
+function respawnPlayer() {
+  state.x = state.respawnX;
+  state.z = state.respawnZ;
+  state.started = true;
+  state.paused = false;
+  state.crashed = false;
+  state.respawnTimer = 0;
+  state.airborne = false;
+  state.airHeight = 0;
+  state.verticalVelocity = 0;
+  state.facingYaw = 0;
+  state.speed = 0;
+  state.steering = 0;
+  state.lateralVelocity = 0;
+  state.jumpRequested = false;
+  resetPopCharge();
+  resetAirTrickProgress();
+  resetJoystick();
+  keys.clear();
+  sled.position.set(state.x, surfaceHeight(state.x, state.z) + 0.03, state.z);
+  sled.rotation.set(0, 0, 0);
+  updateModeLabel();
+  setMessage("message.respawn");
+}
+
 function updateAiRacers(delta) {
   if (!state.aiRace) return;
+  const difficultyMultiplier = AI_DIFFICULTY_MULTIPLIERS[gameSettings.aiDifficulty];
   for (const opponent of aiRacers) {
     if (opponent.finished) continue;
-    const targetSpeed = activeTrack.maxSpeed * opponent.pace;
+    const targetSpeed = activeTrack.maxSpeed * opponent.pace * difficultyMultiplier;
     opponent.speed = Math.min(targetSpeed, opponent.speed + (4.8 + targetSpeed * 0.12) * delta);
     opponent.z -= opponent.speed * delta;
     opponent.x = courseCenter(opponent.z)
@@ -2303,6 +2358,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.paused = false;
   state.won = false;
   state.crashed = false;
+  state.respawnTimer = 0;
   state.aiRace = aiRace;
   state.onlineRace = online && Boolean(multiplayerChannel);
   state.jumpRequested = false;
@@ -2348,6 +2404,8 @@ function showMainMenu() {
   const shouldPause = state.started && !state.won;
   state.paused = shouldPause;
   state.started = false;
+  state.crashed = false;
+  state.respawnTimer = 0;
   state.jumpRequested = false;
   resetPopCharge();
   state.won = false;
@@ -2675,10 +2733,14 @@ function updateRiding(delta) {
       if (!isStableLanding(landingFlip, landingHeading)) {
         state.crashed = true;
         state.started = false;
+        state.respawnX = state.x;
+        state.respawnZ = state.z;
+        state.respawnTimer = 1.1;
         state.speed = 0;
         state.steering = 0;
         state.lateralVelocity = 0;
         state.jumpRequested = false;
+        resetJoystick();
         keys.clear();
         resetPopCharge();
         crashPose = { pitch: normalizeAngle(landingFlip) };
@@ -2841,7 +2903,16 @@ function updateSunPosition() {
 function animate() {
   const delta = Math.min(clock.getDelta(), 0.04);
   elapsed += delta;
-  if (state.started && !state.won) {
+  let respawned = false;
+  if (state.crashed) {
+    if (state.aiRace) updateAiRacers(delta);
+    state.respawnTimer = Math.max(0, state.respawnTimer - delta);
+    if (state.respawnTimer === 0) {
+      respawnPlayer();
+      respawned = true;
+    }
+  }
+  if (state.started && !state.won && !respawned) {
     if (state.messageTimer > 0) state.messageTimer -= delta;
     updateAiRacers(delta);
     updateRiding(delta);

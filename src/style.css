@@ -216,6 +216,20 @@ kbd {
   pointer-events: none;
 }
 
+body[data-touch-control-size="small"] {
+  --joystick-diameter: 92px;
+  --joystick-knob-diameter: 42px;
+  --trick-button-width: 46px;
+  --trick-button-height: 39px;
+}
+
+body[data-touch-control-size="large"] {
+  --joystick-diameter: 132px;
+  --joystick-knob-diameter: 62px;
+  --trick-button-width: 62px;
+  --trick-button-height: 52px;
+}
+
 .joystick,
 .trick-pad button {
   border: 1px solid rgb(255 255 255 / 70%);
@@ -237,8 +251,8 @@ kbd {
 
 .joystick {
   position: relative;
-  width: 116px;
-  height: 116px;
+  width: var(--joystick-diameter, 116px);
+  height: var(--joystick-diameter, 116px);
   padding: 0;
   border-radius: 50%;
   background: rgb(43 90 114 / 30%);
@@ -256,8 +270,8 @@ kbd {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 54px;
-  height: 54px;
+  width: var(--joystick-knob-diameter, 54px);
+  height: var(--joystick-knob-diameter, 54px);
   border: 1px solid rgb(255 255 255 / 84%);
   border-radius: 50%;
   background: rgb(255 255 255 / 84%);
@@ -273,8 +287,8 @@ kbd {
 }
 
 .trick-pad button {
-  min-width: 53px;
-  height: 45px;
+  min-width: var(--trick-button-width, 53px);
+  height: var(--trick-button-height, 45px);
   padding: 0 7px;
   font-size: 10px;
   letter-spacing: 0.04em;
@@ -511,6 +525,10 @@ kbd {
   align-items: center;
   padding: 13px 0;
   border-top: 1px solid #e8f0f4;
+}
+
+#touch-control-setting {
+  display: none;
 }
 
 .setting-row > label,
@@ -838,6 +856,35 @@ kbd {
   color: #9bb1bd;
 }
 
+#menu-touch-help {
+  display: none;
+}
+
+.ai-race-options {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: end;
+  gap: 8px;
+}
+
+.ai-difficulty-control {
+  display: grid;
+  gap: 4px;
+  color: #456b80;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.ai-difficulty-control select {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #d6e5ec;
+  border-radius: 9px;
+  background: #fbfdfe;
+  color: #31596e;
+  font: inherit;
+}
+
 .android-download-link {
   display: inline-flex;
   justify-content: center;
@@ -1066,17 +1113,14 @@ kbd {
   font-size: 20px;
 }
 
-.shop-tabs,
 .legal-tabs {
   display: flex;
   gap: 8px;
   margin: 12px 0;
 }
 
-.shop-tabs button,
 .legal-tabs button,
 #shop-back,
-#dkk-checkout,
 .legal-links button,
 #close-legal {
   min-height: 38px;
@@ -1091,15 +1135,13 @@ kbd {
   cursor: pointer;
 }
 
-.shop-tabs button.active,
 .legal-tabs button.active {
   border-color: #1d9e86;
   background: #e9f8f3;
   color: #187b69;
 }
 
-.shop-panel > p,
-#dkk-shop p,
+#coin-shop > p,
 #shop-status {
   color: #6b8795;
   font-size: 12px;
@@ -1123,8 +1165,7 @@ kbd {
   background: #fbfdfe;
 }
 
-.upgrade-card h4,
-#dkk-shop h4 {
+.upgrade-card h4 {
   margin: 0;
   color: #21475e;
   font-family: "Space Grotesk", sans-serif;
@@ -1156,24 +1197,11 @@ kbd {
   cursor: pointer;
 }
 
-.upgrade-card button:disabled,
-#dkk-checkout:disabled {
+.upgrade-card button:disabled {
   border-color: #e1eaee;
   background: #edf3f5;
   color: #8ca1ab;
   cursor: not-allowed;
-}
-
-#dkk-shop {
-  padding: 12px 0;
-}
-
-#dkk-shop h4 {
-  margin-bottom: 7px;
-}
-
-#dkk-checkout {
-  margin-top: 12px;
 }
 
 #shop-status {
@@ -1255,7 +1283,33 @@ kbd {
   font-size: 15px;
 }
 
+html.touch-device #keyboard-control-setting,
+html.touch-device #menu-keyboard-help {
+  display: none;
+}
+
+html.touch-device #touch-control-setting {
+  display: grid;
+}
+
+html.touch-device #menu-touch-help {
+  display: block;
+}
+
 @media (pointer: coarse), (max-width: 700px) {
+  #keyboard-control-setting,
+  #menu-keyboard-help {
+    display: none;
+  }
+
+  #touch-control-setting {
+    display: grid;
+  }
+
+  #menu-touch-help {
+    display: block;
+  }
+
   #touch-controls {
     display: flex;
     bottom: max(20px, env(safe-area-inset-bottom));
@@ -1442,6 +1496,18 @@ kbd {
     width: 100%;
   }
 
+  .ai-race-options {
+    flex-direction: column;
+  }
+
+  .ai-difficulty-control {
+    width: 100%;
+  }
+
+  .ai-difficulty-control select {
+    width: 100%;
+  }
+
   .online-heading {
     align-items: flex-start;
     flex-direction: column;
@@ -1524,9 +1590,11 @@ kbd {
 }
 
 @media (max-width: 380px) {
-  .joystick {
-    width: 98px;
-    height: 98px;
+  :root {
+    --joystick-diameter: 98px;
+    --joystick-knob-diameter: 46px;
+    --trick-button-width: 43px;
+    --trick-button-height: 40px;
   }
 
   .trick-pad {
@@ -1534,14 +1602,16 @@ kbd {
   }
 
   .trick-pad button {
-    min-width: 43px;
-    height: 40px;
+    min-width: var(--trick-button-width, 43px);
+    height: var(--trick-button-height, 40px);
     padding: 0 4px;
     font-size: 9px;
   }
 
-  .joystick-knob {
-    width: 46px;
-    height: 46px;
+  body[data-touch-control-size="large"] {
+    --joystick-diameter: 108px;
+    --joystick-knob-diameter: 50px;
+    --trick-button-width: 48px;
+    --trick-button-height: 42px;
   }
 }
