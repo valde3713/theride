@@ -34,6 +34,8 @@ const QUALITY_PRESETS = {
   ultra: { pixelRatio: 2.5, shadows: true, shadowMapSize: 4096 },
 };
 const CAMERA_ANGLES = ["chase", "close", "high", "front", "side"];
+const TRICK_ROTATION_PER_SECOND = 8.5;
+const FULL_ROTATION = Math.PI * 2;
 
 function loadGameSettings() {
   const defaults = {
@@ -843,6 +845,12 @@ const state = {
   verticalVelocity: 0,
   flipRotation: 0,
   spinRotation: 0,
+  flipDirection: 0,
+  spinDirection: 0,
+  flipProgress: 0,
+  spinProgress: 0,
+  completedFlips: 0,
+  completedSpins: 0,
   facingYaw: 0,
   airborneTrickPoints: 0,
   trickPoints: 0,
@@ -1494,6 +1502,37 @@ function updateControlLabels() {
   }
 }
 
+function resetAirTrickProgress() {
+  state.flipRotation = 0;
+  state.spinRotation = 0;
+  state.flipDirection = 0;
+  state.spinDirection = 0;
+  state.flipProgress = 0;
+  state.spinProgress = 0;
+  state.completedFlips = 0;
+  state.completedSpins = 0;
+  state.airborneTrickPoints = 0;
+}
+
+function advanceTrickRotation(axis, direction, delta) {
+  if (direction === 0) return;
+  const isFlip = axis === "flip";
+  const rotationKey = isFlip ? "flipRotation" : "spinRotation";
+  const directionKey = isFlip ? "flipDirection" : "spinDirection";
+  const progressKey = isFlip ? "flipProgress" : "spinProgress";
+  const completedKey = isFlip ? "completedFlips" : "completedSpins";
+  if (state[directionKey] !== direction) {
+    state[directionKey] = direction;
+    state[progressKey] = 0;
+  }
+  const rotationStep = TRICK_ROTATION_PER_SECOND * delta;
+  state[rotationKey] += direction * rotationStep;
+  state[progressKey] += rotationStep;
+  const completed = Math.floor(state[progressKey] / FULL_ROTATION);
+  state[completedKey] += completed;
+  state[progressKey] -= completed * FULL_ROTATION;
+}
+
 function updateModeLabel() {
   if (!state.started && !state.paused) {
     modeElement.textContent = translate("hud.ready");
@@ -1507,11 +1546,13 @@ function updateModeLabel() {
 
 function getTrickStatusText() {
   if (!state.airborne) return translate("hud.trickPoints", { points: state.trickPoints });
-  const flips = Math.floor(Math.abs(state.flipRotation) / (Math.PI * 2));
-  const spins = Math.floor(Math.abs(state.spinRotation) / (Math.PI * 2));
   const tricks = [
-    flips > 0 ? `${translate("controls.backflip").toUpperCase()} ×${flips}` : "",
-    spins > 0 ? `${translate("controls.spin").toUpperCase()} ×${spins}` : "",
+    state.completedFlips > 0
+      ? `${translate("controls.flip").toUpperCase()} ×${state.completedFlips}`
+      : "",
+    state.completedSpins > 0
+      ? `${translate("controls.spin").toUpperCase()} ×${state.completedSpins}`
+      : "",
   ].filter(Boolean);
   return tricks.length
     ? translate("message.trickStatus", { tricks: tricks.join(" · ") })
@@ -1964,9 +2005,7 @@ function launchJump(power) {
   state.airborne = true;
   state.airHeight = 0.06;
   state.verticalVelocity = power;
-  state.flipRotation = 0;
-  state.spinRotation = 0;
-  state.airborneTrickPoints = 0;
+  resetAirTrickProgress();
   trickStatusElement.classList.remove("hidden");
   trickStatusElement.textContent = translate("message.trickStatusAir");
   setMessage("message.jump", {}, 1.4);
@@ -2068,10 +2107,8 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.airborne = false;
   state.airHeight = 0;
   state.verticalVelocity = 0;
-  state.flipRotation = 0;
-  state.spinRotation = 0;
+  resetAirTrickProgress();
   state.facingYaw = 0;
-  state.airborneTrickPoints = 0;
   state.trickPoints = 0;
   state.coinsEarned = 0;
   state.speed = 0;
@@ -2282,18 +2319,24 @@ function updateRiding(delta) {
   state.jumpRequested = false;
 
   if (state.airborne) {
-    const flipping = keys.has("KeyQ") || keys.has("TouchFlip");
-    const spinning = keys.has("KeyE") || keys.has("TouchSpin");
-    if (flipping) state.flipRotation -= 8.5 * delta;
-    if (spinning) state.spinRotation += 8.5 * delta;
+    const flipShortcut = keys.has("KeyQ") || keys.has("TouchFlip");
+    const spinShortcut = keys.has("KeyE") || keys.has("TouchSpin");
+    const flipDirection = flipShortcut
+      ? -1
+      : push === brake ? 0 : push ? -1 : 1;
+    const spinDirection = left === right
+      ? spinShortcut ? 1 : 0
+      : right ? 1 : -1;
+    advanceTrickRotation("flip", flipDirection, delta);
+    advanceTrickRotation("spin", spinDirection, delta);
 
-    const completedFlips = Math.floor(Math.abs(state.flipRotation) / (Math.PI * 2));
-    const completedSpins = Math.floor(Math.abs(state.spinRotation) / (Math.PI * 2));
+    const completedFlips = state.completedFlips;
+    const completedSpins = state.completedSpins;
     const earnedInAir = (completedFlips + completedSpins) * 250;
     if (earnedInAir > state.airborneTrickPoints) {
       state.airborneTrickPoints = earnedInAir;
       const trickNames = [
-        completedFlips > 0 ? `${translate("controls.backflip").toUpperCase()} ×${completedFlips}` : "",
+        completedFlips > 0 ? `${translate("controls.flip").toUpperCase()} ×${completedFlips}` : "",
         completedSpins > 0 ? `${translate("controls.spin").toUpperCase()} ×${completedSpins}` : "",
       ].filter(Boolean);
       trickStatusElement.textContent = translate("message.trickStatus", {
@@ -2319,9 +2362,7 @@ function updateRiding(delta) {
       }
       trickStatusElement.textContent = translate("hud.trickPoints", { points: state.trickPoints });
       trickStatusElement.classList.toggle("hidden", state.trickPoints === 0);
-      state.flipRotation = 0;
-      state.spinRotation = 0;
-      state.airborneTrickPoints = 0;
+      resetAirTrickProgress();
     }
   }
 
