@@ -548,8 +548,9 @@ for (const z of [-0.34, 0.42]) {
   sled.add(crossbar);
 }
 
-const handle = new THREE.Mesh(new THREE.BoxGeometry(0.77, 0.08, 0.09), mat.wood);
-handle.position.set(0, 0.55, 0.63);
+const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.78, 10), mat.metal);
+handle.rotation.z = Math.PI / 2;
+handle.position.set(0, 0.59, -0.62);
 sled.add(handle);
 sled.position.set(courseCenter(-10), surfaceHeight(courseCenter(-10), -10) + 0.03, -10);
 scene.add(sled);
@@ -558,6 +559,20 @@ function makeRider() {
   const rider = new THREE.Group();
   const pantsMaterial = new THREE.MeshStandardMaterial({ color: "#38566a", roughness: 0.78 });
   const skinMaterial = new THREE.MeshStandardMaterial({ color: "#efc49e", roughness: 0.65 });
+  const gloveMaterial = new THREE.MeshStandardMaterial({ color: "#263840", roughness: 0.82 });
+
+  function makeLimb(start, end, radius, material) {
+    const direction = end.clone().sub(start);
+    const length = direction.length();
+    const limb = new THREE.Mesh(
+      new THREE.CapsuleGeometry(radius, Math.max(0.01, length - radius * 2), 4, 10),
+      material,
+    );
+    limb.position.copy(start).add(end).multiplyScalar(0.5);
+    limb.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+    limb.castShadow = true;
+    return limb;
+  }
 
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.43, 4, 8), mat.coat);
   torso.position.set(0, 0.83, 0.12);
@@ -568,6 +583,10 @@ function makeRider() {
   const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.38, 0.018), mat.trim);
   zipper.position.set(0, 0.82, -0.145);
   rider.add(zipper);
+
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.13, 12), mat.trim);
+  collar.position.set(0, 1.08, 0.06);
+  rider.add(collar);
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), skinMaterial);
   head.position.set(0, 1.31, -0.06);
@@ -595,8 +614,9 @@ function makeRider() {
   goggleFrame.position.set(0, 1.33, -0.255);
   rider.add(goggleFrame);
 
-  const goggleLens = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.064, 0.018), mat.goggleLens);
-  goggleLens.position.set(0, 1.33, -0.291);
+  const goggleLens = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 12), mat.goggleLens);
+  goggleLens.scale.set(1.05, 0.42, 0.2);
+  goggleLens.position.set(0, 1.33, -0.287);
   rider.add(goggleLens);
 
   for (const x of [-0.16, 0.16]) {
@@ -614,12 +634,17 @@ function makeRider() {
     boot.castShadow = true;
     rider.add(boot);
 
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.42, 3, 7), mat.coat);
-    arm.rotation.z = x < 0 ? -0.48 : 0.48;
-    arm.rotation.x = -0.8;
-    arm.position.set(x * 1.75, 0.78, -0.2);
-    arm.castShadow = true;
-    rider.add(arm);
+    const shoulder = new THREE.Vector3(x * 1.55, 0.99, 0.02);
+    const elbow = new THREE.Vector3(x * 1.65, 0.84, -0.25);
+    const wrist = new THREE.Vector3(x * 1.28, 0.62, -0.55);
+    rider.add(makeLimb(shoulder, elbow, 0.095, mat.coat));
+    rider.add(makeLimb(elbow, wrist, 0.08, mat.coat));
+
+    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), gloveMaterial);
+    glove.scale.set(1, 0.86, 1.2);
+    glove.position.copy(wrist);
+    glove.castShadow = true;
+    rider.add(glove);
   }
   return rider;
 }
@@ -1105,6 +1130,7 @@ for (
   z > COURSE_END_Z + 15;
   index += 1, z -= activeTrack.rampSpacing
 ) {
+  if (activeTrack.id === "fjeld" && index === 0) continue;
   const side = index % 2 === 0 ? -1 : 1;
   const x = courseCenter(z) + side * activeTrack.laneHalfWidth * 0.18;
   makeJumpRamp(x, z, side);
@@ -3121,7 +3147,7 @@ function updateCamera(delta) {
 
   camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 2.4, delta);
   camera.updateProjectionMatrix();
-  camera.position.lerp(cameraPosition, 1 - Math.exp(-3.3 * delta));
+  camera.position.copy(cameraPosition);
   camera.lookAt(cameraTarget);
 }
 
