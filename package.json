@@ -6,13 +6,23 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:android": "vite build --base=/ && cap sync android",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
     "@supabase/supabase-js": "^2.120.0",
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.6.3",
     "vite": "^7.1.12"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "^8.1.0"
+    }
   }
 }
