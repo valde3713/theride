@@ -1172,10 +1172,13 @@ function buyUpgrade(definition) {
 
 function awardRoundCoins() {
   const trickBonus = Math.floor(state.trickPoints / 100);
-  const reward = Math.max(
-    1,
-    Math.floor(
-      (5 + trickBonus) * (1 + getUpgradeLevel("coinBonus") * 0.15) / 2,
+  const reward = Math.min(
+    100,
+    Math.max(
+      1,
+      Math.floor(
+        (5 + trickBonus) * (1 + getUpgradeLevel("coinBonus") * 0.15) / 2,
+      ),
     ),
   );
   playerProgress.coins += reward;
