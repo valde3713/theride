@@ -200,10 +200,10 @@ const activeTrack = TRACKS.find((track) => track.id === requestedTrack) ?? TRACK
 const trackCountWatchers = new Map();
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#bfdced");
+scene.background = new THREE.Color("#b8cddd");
 scene.fog = new THREE.Fog(
-  "#d1e8f4",
-  85 * WORLD_SIZE_SCALE,
+  "#dce8f1",
+  105 * WORLD_SIZE_SCALE,
   activeTrack.length + 60 * WORLD_SIZE_SCALE,
 );
 
@@ -219,12 +219,12 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.08;
 document.querySelector("#game").prepend(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight("#f0f8ff", "#84949d", 1.8));
-scene.add(new THREE.AmbientLight("#d9eaff", 0.28));
-const sun = new THREE.DirectionalLight("#fff2d6", 3.5);
+scene.add(new THREE.HemisphereLight("#eaf5ff", "#687987", 1.35));
+scene.add(new THREE.AmbientLight("#b5c9d8", 0.18));
+const sun = new THREE.DirectionalLight("#fff4e8", 3.2);
 sun.position.set(-40, 68, 20);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -259,6 +259,19 @@ const mat = {
   snow: new THREE.MeshStandardMaterial({ color: "#f7fbff", roughness: 0.94 }),
   snowShade: new THREE.MeshStandardMaterial({ color: "#d8edf8", roughness: 0.95 }),
   runner: new THREE.MeshStandardMaterial({ color: "#e54f5d", roughness: 0.42, metalness: 0.16 }),
+  metal: new THREE.MeshStandardMaterial({
+    color: "#9badb5",
+    metalness: 0.72,
+    roughness: 0.28,
+  }),
+  goggleFrame: new THREE.MeshStandardMaterial({ color: "#253b45", roughness: 0.42 }),
+  goggleLens: new THREE.MeshStandardMaterial({
+    color: "#6ca9bd",
+    metalness: 0.18,
+    roughness: 0.22,
+    emissive: "#173342",
+    emissiveIntensity: 0.18,
+  }),
   wood: new THREE.MeshStandardMaterial({ color: "#a86643", roughness: 0.7 }),
   coat: new THREE.MeshStandardMaterial({ color: "#ed6f5c", roughness: 0.54 }),
   hat: new THREE.MeshStandardMaterial({ color: "#ffd166", roughness: 0.6 }),
@@ -491,8 +504,13 @@ function createCityRoad() {
 createCityRoad();
 
 const sled = new THREE.Group();
-const sledDeck = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.13, 1.75), mat.runner);
-sledDeck.position.y = 0.31;
+const sledDeck = new THREE.Mesh(
+  new THREE.CapsuleGeometry(0.48, 0.95, 4, 16),
+  mat.runner,
+);
+sledDeck.scale.set(1, 1, 0.14);
+sledDeck.rotation.x = -Math.PI / 2;
+sledDeck.position.y = 0.35;
 sledDeck.castShadow = true;
 sled.add(sledDeck);
 
@@ -502,18 +520,32 @@ seat.castShadow = true;
 sled.add(seat);
 
 for (const x of [-0.39, 0.39]) {
-  const runner = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.13, 1.95), mat.wood);
-  runner.position.set(x, 0.15, 0);
-  runner.castShadow = true;
-  sled.add(runner);
-
-  const curl = new THREE.Mesh(
-    new THREE.TorusGeometry(0.11, 0.045, 8, 14, Math.PI),
-    mat.runner,
+  const runnerPath = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(x, 0.12, 0.98),
+    new THREE.Vector3(x, 0.12, 0.55),
+    new THREE.Vector3(x, 0.12, -0.72),
+    new THREE.Vector3(x, 0.19, -1.02),
+    new THREE.Vector3(x, 0.34, -1.04),
+    new THREE.Vector3(x, 0.39, -0.82),
+  ]);
+  const runner = new THREE.Mesh(
+    new THREE.TubeGeometry(runnerPath, 28, 0.035, 8, false),
+    mat.metal,
   );
-  curl.rotation.z = Math.PI;
-  curl.position.set(x, 0.18, -0.94);
-  sled.add(curl);
+  runner.castShadow = true;
+  runner.receiveShadow = true;
+  sled.add(runner);
+}
+
+for (const z of [-0.34, 0.42]) {
+  const crossbar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 0.74, 8),
+    mat.metal,
+  );
+  crossbar.rotation.z = Math.PI / 2;
+  crossbar.position.set(0, 0.2, z);
+  crossbar.castShadow = true;
+  sled.add(crossbar);
 }
 
 const handle = new THREE.Mesh(new THREE.BoxGeometry(0.77, 0.08, 0.09), mat.wood);
@@ -533,17 +565,39 @@ function makeRider() {
   torso.castShadow = true;
   rider.add(torso);
 
+  const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.38, 0.018), mat.trim);
+  zipper.position.set(0, 0.82, -0.145);
+  rider.add(zipper);
+
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 16, 12), skinMaterial);
   head.position.set(0, 1.31, -0.06);
   head.castShadow = true;
   rider.add(head);
 
-  const hat = new THREE.Mesh(
-    new THREE.SphereGeometry(0.25, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+  const helmet = new THREE.Mesh(
+    new THREE.SphereGeometry(0.255, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
     mat.hat,
   );
-  hat.position.set(0, 1.46, -0.06);
-  rider.add(hat);
+  helmet.scale.set(1.04, 0.88, 1.08);
+  helmet.position.set(0, 1.47, -0.06);
+  helmet.castShadow = true;
+  rider.add(helmet);
+
+  const goggleBand = new THREE.Mesh(
+    new THREE.TorusGeometry(0.205, 0.018, 8, 24),
+    mat.goggleFrame,
+  );
+  goggleBand.rotation.x = Math.PI / 2;
+  goggleBand.position.set(0, 1.33, -0.06);
+  rider.add(goggleBand);
+
+  const goggleFrame = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.055), mat.goggleFrame);
+  goggleFrame.position.set(0, 1.33, -0.255);
+  rider.add(goggleFrame);
+
+  const goggleLens = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.064, 0.018), mat.goggleLens);
+  goggleLens.position.set(0, 1.33, -0.291);
+  rider.add(goggleLens);
 
   for (const x of [-0.16, 0.16]) {
     const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.39, 3, 7), pantsMaterial);
@@ -571,6 +625,182 @@ function makeRider() {
 }
 
 sled.add(makeRider());
+
+const rutPointCapacity = Math.ceil(activeTrack.length * 5) + 64;
+const sledRuts = [-0.39, 0.39].map(() => {
+  const geometry = new THREE.BufferGeometry();
+  const positions = new Float32Array(rutPointCapacity * 3);
+  geometry.setAttribute(
+    "position",
+    new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage),
+  );
+  geometry.setDrawRange(0, 0);
+  const line = new THREE.Line(
+    geometry,
+    new THREE.LineBasicMaterial({
+      color: "#9badb8",
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  line.frustumCulled = false;
+  line.renderOrder = 1;
+  scene.add(line);
+  return { geometry, positions, count: 0 };
+});
+let lastRutPosition = new THREE.Vector2();
+let hasLastRutPosition = false;
+
+function resetSledRuts() {
+  for (const rut of sledRuts) {
+    rut.count = 0;
+    rut.geometry.setDrawRange(0, 0);
+  }
+  hasLastRutPosition = false;
+}
+
+function updateSledRuts() {
+  const currentPosition = new THREE.Vector2(state.x, state.z);
+  if (!state.started || state.crashed || state.airborne || state.speed < 1.5) {
+    if (state.started) {
+      lastRutPosition.copy(currentPosition);
+      hasLastRutPosition = true;
+    }
+    return;
+  }
+
+  if (!hasLastRutPosition) {
+    lastRutPosition.copy(currentPosition);
+    hasLastRutPosition = true;
+  }
+  const distance = currentPosition.distanceTo(lastRutPosition);
+  if (distance < 0.24) return;
+
+  const sampleCount = Math.max(1, Math.ceil(distance / 0.3));
+  for (let sample = 1; sample <= sampleCount; sample += 1) {
+    const progress = sample / sampleCount;
+    const centerX = THREE.MathUtils.lerp(lastRutPosition.x, currentPosition.x, progress);
+    const centerZ = THREE.MathUtils.lerp(lastRutPosition.y, currentPosition.y, progress);
+    for (let rutIndex = 0; rutIndex < sledRuts.length; rutIndex += 1) {
+      const rut = sledRuts[rutIndex];
+      if (rut.count >= rutPointCapacity) continue;
+      const offset = new THREE.Vector3(rutIndex === 0 ? -0.39 : 0.39, 0, 0)
+        .applyEuler(sled.rotation);
+      const x = centerX + offset.x;
+      const z = centerZ + offset.z;
+      const index = rut.count * 3;
+      rut.positions[index] = x;
+      rut.positions[index + 1] = surfaceHeight(x, z) + 0.018;
+      rut.positions[index + 2] = z;
+      rut.count += 1;
+      rut.geometry.setDrawRange(0, rut.count);
+      rut.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+  lastRutPosition.copy(currentPosition);
+}
+
+const sprayTextureCanvas = document.createElement("canvas");
+sprayTextureCanvas.width = 32;
+sprayTextureCanvas.height = 32;
+const sprayContext = sprayTextureCanvas.getContext("2d");
+if (!sprayContext) throw new Error("Kunne ikke oprette snepartiklernes tekstur.");
+const sprayGradient = sprayContext.createRadialGradient(16, 16, 1, 16, 16, 16);
+sprayGradient.addColorStop(0, "rgba(255,255,255,0.9)");
+sprayGradient.addColorStop(1, "rgba(255,255,255,0)");
+sprayContext.fillStyle = sprayGradient;
+sprayContext.fillRect(0, 0, 32, 32);
+const sprayTexture = new THREE.CanvasTexture(sprayTextureCanvas);
+sprayTexture.colorSpace = THREE.SRGBColorSpace;
+const sprayCount = 64;
+const sprayPositions = new Float32Array(sprayCount * 3);
+const sprayColors = new Float32Array(sprayCount * 3);
+const sprayGeometry = new THREE.BufferGeometry();
+sprayGeometry.setAttribute("position", new THREE.BufferAttribute(sprayPositions, 3));
+sprayGeometry.setAttribute("color", new THREE.BufferAttribute(sprayColors, 3));
+const spray = new THREE.Points(
+  sprayGeometry,
+  new THREE.PointsMaterial({
+    color: "#ffffff",
+    size: 0.22,
+    map: sprayTexture,
+    transparent: true,
+    opacity: 0.72,
+    alphaTest: 0.02,
+    vertexColors: true,
+    depthWrite: false,
+    sizeAttenuation: true,
+  }),
+);
+spray.frustumCulled = false;
+spray.renderOrder = 2;
+scene.add(spray);
+const snowParticles = Array.from({ length: sprayCount }, () => ({
+  life: 0,
+  maxLife: 1,
+  position: new THREE.Vector3(0, -100, 0),
+  velocity: new THREE.Vector3(),
+}));
+let sprayCursor = 0;
+let sprayEmission = 0;
+
+function emitSnowSpray() {
+  const particle = snowParticles[sprayCursor];
+  sprayCursor = (sprayCursor + 1) % sprayCount;
+  const position = new THREE.Vector3(
+    (Math.random() - 0.5) * 0.75,
+    0.12,
+    0.82,
+  ).applyEuler(sled.rotation).add(sled.position);
+  position.y = surfaceHeight(position.x, position.z) + 0.08;
+  particle.position.copy(position);
+  particle.velocity.set(
+    (Math.random() - 0.5) * 1.4 + state.lateralVelocity * 0.08,
+    0.35 + Math.random() * 1.35,
+    state.speed * 0.075 + Math.random() * 1.2,
+  );
+  particle.life = 0.4 + Math.random() * 0.35;
+  particle.maxLife = particle.life;
+}
+
+function updateSnowSpray(delta) {
+  if (state.started && !state.airborne && state.speed > 5) {
+    sprayEmission += Math.min(28, state.speed * 0.42 + Math.abs(state.lateralVelocity) * 2) * delta;
+    while (sprayEmission >= 1) {
+      emitSnowSpray();
+      sprayEmission -= 1;
+    }
+  } else {
+    sprayEmission = 0;
+  }
+
+  for (let index = 0; index < snowParticles.length; index += 1) {
+    const particle = snowParticles[index];
+    const vertex = index * 3;
+    if (particle.life > 0) {
+      particle.life = Math.max(0, particle.life - delta);
+      particle.velocity.y -= 2.8 * delta;
+      particle.velocity.multiplyScalar(Math.exp(-1.1 * delta));
+      particle.position.addScaledVector(particle.velocity, delta);
+      const fade = particle.life / particle.maxLife;
+      sprayPositions[vertex] = particle.position.x;
+      sprayPositions[vertex + 1] = particle.position.y;
+      sprayPositions[vertex + 2] = particle.position.z;
+      sprayColors[vertex] = fade * 0.78;
+      sprayColors[vertex + 1] = fade * 0.9;
+      sprayColors[vertex + 2] = fade;
+    } else {
+      sprayPositions[vertex + 1] = -100;
+      sprayColors[vertex] = 0;
+      sprayColors[vertex + 1] = 0;
+      sprayColors[vertex + 2] = 0;
+    }
+  }
+  sprayGeometry.attributes.position.needsUpdate = true;
+  sprayGeometry.attributes.color.needsUpdate = true;
+}
 
 function makeRacerSled(sledColor, coatColor) {
   const racer = sled.clone(true);
@@ -2375,6 +2605,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.lateralVelocity = 0;
   state.x = courseCenter(-10);
   state.z = -10;
+  resetSledRuts();
   resetJoystick();
   keys.clear();
   ramps.forEach((ramp) => { ramp.used = false; });
@@ -2799,6 +3030,7 @@ function updateRiding(delta) {
     surfaceHeight(state.x, state.z) + 0.03 + state.airHeight,
     state.z,
   );
+  updateSledRuts();
   updateModeLabel();
   progressElement.style.width = `${Math.round(clamp((-state.z - 10) / (Math.abs(COURSE_END_Z) - 10), 0, 1) * 100)}%`;
 
@@ -2922,6 +3154,7 @@ function animate() {
     }
   }
 
+  updateSnowSpray(delta);
   updateRemoteRacers(delta);
   updateSunPosition();
   clouds.forEach((cloud) => {
