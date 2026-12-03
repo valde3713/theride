@@ -11,6 +11,9 @@ const supabase = supabaseUrl && supabasePublishableKey
 
 const SETTINGS_STORAGE_KEY = "the-ride-settings";
 const PLAYER_SAVE_KEY = "the-ride-player-save-v1";
+const WORLD_SIZE_SCALE = 2;
+const POP_CHARGE_SECONDS = 1.4;
+const POP_JUMP_BONUS = 8.5;
 const DEFAULT_UPGRADES = {
   speed: 0,
   acceleration: 0,
@@ -99,14 +102,14 @@ const TRACKS = [
     details: "En meget lang tur med bløde sving og flere forhindringer.",
     length: 2400,
     turns: 1.7,
-    curve: 8,
-    laneHalfWidth: 17,
+    curve: 16,
+    laneHalfWidth: 34,
     treeSpacing: 12,
     hazardSpacing: 23,
     flagSpacing: 21,
     maxSpeed: 17,
-    drop: 10,
-    rolling: 0.7,
+    drop: 20,
+    rolling: 1.4,
     steering: 1.5,
     steeringAssist: 0.7,
     acceleration: 0.65,
@@ -119,14 +122,14 @@ const TRACKS = [
     details: "En ekstra lang slalom gennem en snedækket by.",
     length: 3360,
     turns: 2.5,
-    curve: 12,
-    laneHalfWidth: 13.5,
+    curve: 24,
+    laneHalfWidth: 27,
     treeSpacing: 10,
     hazardSpacing: 17,
     flagSpacing: 20,
     maxSpeed: 21,
-    drop: 13,
-    rolling: 0.9,
+    drop: 26,
+    rolling: 1.8,
     steering: 1.35,
     steeringAssist: 0.26,
     acceleration: 0.8,
@@ -139,14 +142,14 @@ const TRACKS = [
     details: "En ekstremt lang og hurtig rute med skarpe sving og tættere forhindringer.",
     length: 4440,
     turns: 3.5,
-    curve: 15,
-    laneHalfWidth: 11,
+    curve: 30,
+    laneHalfWidth: 22,
     treeSpacing: 6.5,
     hazardSpacing: 12,
     flagSpacing: 22,
     maxSpeed: 25,
-    drop: 17,
-    rolling: 1.5,
+    drop: 34,
+    rolling: 3,
     steering: 1.1,
     steeringAssist: 0.1,
     acceleration: 1,
@@ -159,9 +162,18 @@ const trackCountWatchers = new Map();
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#bfdced");
-scene.fog = new THREE.Fog("#d1e8f4", 85, activeTrack.length + 60);
+scene.fog = new THREE.Fog(
+  "#d1e8f4",
+  85 * WORLD_SIZE_SCALE,
+  activeTrack.length + 60 * WORLD_SIZE_SCALE,
+);
 
-const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 320);
+const camera = new THREE.PerspectiveCamera(
+  62,
+  innerWidth / innerHeight,
+  0.1,
+  640 * WORLD_SIZE_SCALE,
+);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS[gameSettings.graphics].pixelRatio));
 renderer.setSize(innerWidth, innerHeight);
@@ -174,14 +186,14 @@ document.querySelector("#game").prepend(renderer.domElement);
 scene.add(new THREE.HemisphereLight("#f0f8ff", "#84949d", 1.8));
 scene.add(new THREE.AmbientLight("#d9eaff", 0.28));
 const sun = new THREE.DirectionalLight("#fff2d6", 3.5);
-sun.position.set(-20, 34, 10);
+sun.position.set(-40, 68, 20);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -55;
-sun.shadow.camera.right = 55;
-sun.shadow.camera.top = 48;
-sun.shadow.camera.bottom = -82;
-sun.shadow.camera.far = 220;
+sun.shadow.camera.left = -110;
+sun.shadow.camera.right = 110;
+sun.shadow.camera.top = 96;
+sun.shadow.camera.bottom = -164;
+sun.shadow.camera.far = 440;
 sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.00025;
 sun.shadow.normalBias = 0.035;
@@ -283,13 +295,22 @@ function groundHeight(z) {
 function surfaceHeight(x, z) {
   const distanceFromTrack = Math.abs(x - courseCenter(z));
   const ridgeAmount = smooth(clamp(
-    (distanceFromTrack - activeTrack.laneHalfWidth) / 42,
+    (distanceFromTrack - activeTrack.laneHalfWidth) / (42 * WORLD_SIZE_SCALE),
     0,
     1,
   ));
-  const mountainRidge = ridgeAmount * (2.1 + 4 * Math.sin(z * 0.04 + x * 0.025) ** 2);
-  const snowDrift = Math.sin(x * 0.045 + z * 0.035) * 0.12
-    + Math.sin(x * 0.08 - z * 0.02) * 0.055;
+  const mountainRidge = ridgeAmount
+    * (
+      2.1
+      + 4 * Math.sin(
+        z * 0.04 / WORLD_SIZE_SCALE + x * 0.025 / WORLD_SIZE_SCALE,
+      ) ** 2
+    )
+    * WORLD_SIZE_SCALE;
+  const snowDrift = (
+    Math.sin(x * 0.045 / WORLD_SIZE_SCALE + z * 0.035 / WORLD_SIZE_SCALE) * 0.12
+    + Math.sin(x * 0.08 / WORLD_SIZE_SCALE - z * 0.02 / WORLD_SIZE_SCALE) * 0.055
+  ) * WORLD_SIZE_SCALE;
   return groundHeight(z) + mountainRidge + snowDrift;
 }
 
@@ -313,7 +334,7 @@ function createSnowTexture() {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(28, 44);
+  texture.repeat.set(28 * WORLD_SIZE_SCALE, 44 * WORLD_SIZE_SCALE);
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   return texture;
 }
@@ -321,7 +342,7 @@ function createSnowTexture() {
 function createTerrain() {
   const columns = 128;
   const rows = Math.ceil((activeTrack.length + 52) * 1.65);
-  const width = 160;
+  const width = 160 * WORLD_SIZE_SCALE;
   const depth = activeTrack.length + 52;
   const positions = [];
   const indices = [];
@@ -334,7 +355,9 @@ function createTerrain() {
       const x = -width / 2 + (column / columns) * width;
       const y = surfaceHeight(x, z);
       positions.push(x, y, z);
-      const shade = 0.94 + Math.sin(x * 0.14 + z * 0.06) * 0.035;
+      const shade = 0.94 + Math.sin(
+        x * 0.14 / WORLD_SIZE_SCALE + z * 0.06 / WORLD_SIZE_SCALE,
+      ) * 0.035;
       colors.push(shade, shade + 0.015, shade + 0.025);
       uvs.push(column / columns, row / rows);
 
@@ -375,7 +398,7 @@ function createCityRoad() {
   if (activeTrack.id !== "skov") return;
   const rows = Math.ceil((activeTrack.length + 28) / 3);
   const depth = activeTrack.length + 28;
-  const roadHalfWidth = 6.2;
+  const roadHalfWidth = 6.2 * WORLD_SIZE_SCALE;
   const positions = [];
   const indices = [];
 
@@ -399,9 +422,17 @@ function createCityRoad() {
   road.receiveShadow = true;
   scene.add(road);
 
-  for (let z = -18; z > COURSE_END_Z + 10; z -= 26) {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.025, 4.5), mat.cityLine);
-    stripe.position.set(courseCenter(z), surfaceHeight(courseCenter(z), z) + 0.09, z);
+  for (let z = -18; z > COURSE_END_Z + 10; z -= 26 * WORLD_SIZE_SCALE) {
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.025, 4.5),
+      mat.cityLine,
+    );
+    stripe.scale.setScalar(WORLD_SIZE_SCALE);
+    stripe.position.set(
+      courseCenter(z),
+      surfaceHeight(courseCenter(z), z) + 0.09 * WORLD_SIZE_SCALE,
+      z,
+    );
     stripe.rotation.y = -Math.atan2(courseCenter(z - 2) - courseCenter(z + 2), 4);
     scene.add(stripe);
   }
@@ -438,6 +469,7 @@ for (const x of [-0.39, 0.39]) {
 const handle = new THREE.Mesh(new THREE.BoxGeometry(0.77, 0.08, 0.09), mat.wood);
 handle.position.set(0, 0.55, 0.63);
 sled.add(handle);
+sled.scale.setScalar(WORLD_SIZE_SCALE);
 sled.position.set(courseCenter(-10), surfaceHeight(courseCenter(-10), -10) + 0.03, -10);
 scene.add(sled);
 
@@ -505,6 +537,7 @@ function makeRacerSled(sledColor, coatColor) {
     if (object.material === mat.runner) object.material = runnerMaterial;
     if (object.material === mat.coat) object.material = coatMaterial;
   });
+  racer.scale.setScalar(WORLD_SIZE_SCALE);
   return racer;
 }
 
@@ -541,8 +574,8 @@ function makeGhostSled(color) {
 }
 
 const aiRacers = [
-  { lane: -2.6, pace: 0.84, color: "#3d78c5", coat: "#60a9e8", phase: 0 },
-  { lane: 2.6, pace: 0.96, color: "#c56a32", coat: "#f08c56", phase: Math.PI },
+  { lane: -2.6 * WORLD_SIZE_SCALE, pace: 0.84, color: "#3d78c5", coat: "#60a9e8", phase: 0 },
+  { lane: 2.6 * WORLD_SIZE_SCALE, pace: 0.96, color: "#c56a32", coat: "#f08c56", phase: Math.PI },
 ].map((racer) => {
   const group = makeRacerSled(racer.color, racer.coat);
   group.visible = false;
@@ -552,7 +585,12 @@ const aiRacers = [
 
 function makePine(x, z, size = 1) {
   pineInstances.push({ x, z, size });
-  obstacles.push({ x, z, radius: 0.72 * size, height: 3.2 * size });
+  obstacles.push({
+    x,
+    z,
+    radius: 0.72 * size * WORLD_SIZE_SCALE,
+    height: 3.2 * size * WORLD_SIZE_SCALE,
+  });
 }
 
 function renderPineInstances() {
@@ -569,12 +607,13 @@ function renderPineInstances() {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     pineInstances.forEach((pine, index) => {
+      const size = pine.size * WORLD_SIZE_SCALE;
       instance.position.set(
         pine.x,
-        surfaceHeight(pine.x, pine.z) + part.y * pine.size,
+        surfaceHeight(pine.x, pine.z) + part.y * size,
         pine.z,
       );
-      instance.scale.setScalar(pine.size);
+      instance.scale.setScalar(size);
       instance.updateMatrix();
       mesh.setMatrixAt(index, instance.matrix);
     });
@@ -589,6 +628,7 @@ const obstacles = [];
 const ramps = [];
 
 function makeRock(x, z, size = 0.9) {
+  size *= WORLD_SIZE_SCALE;
   const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 1), mat.rock);
   rock.scale.set(1.2, 0.82, 1);
   rock.position.set(x, surfaceHeight(x, z) + size * 0.48, z);
@@ -600,6 +640,7 @@ function makeRock(x, z, size = 0.9) {
 }
 
 function makeSnowPile(x, z, size = 1.1) {
+  size *= WORLD_SIZE_SCALE;
   const pile = new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), mat.snowShade);
   pile.scale.y = 0.58;
   pile.position.set(x, surfaceHeight(x, z) + size * 0.42, z);
@@ -611,28 +652,48 @@ function makeSnowPile(x, z, size = 1.1) {
 
 function makeLog(x, z) {
   const log = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.28, 2.8, 8),
+    new THREE.CylinderGeometry(
+      0.22 * WORLD_SIZE_SCALE,
+      0.28 * WORLD_SIZE_SCALE,
+      2.8 * WORLD_SIZE_SCALE,
+      8,
+    ),
     mat.wood,
   );
   log.rotation.z = Math.PI / 2;
-  log.position.set(x, surfaceHeight(x, z) + 0.25, z);
+  log.position.set(x, surfaceHeight(x, z) + 0.25 * WORLD_SIZE_SCALE, z);
   log.castShadow = true;
   scene.add(log);
-  obstacles.push({ x, z, radius: 1.25, height: 0.5 });
+  obstacles.push({
+    x,
+    z,
+    radius: 1.25 * WORLD_SIZE_SCALE,
+    height: 0.5 * WORLD_SIZE_SCALE,
+  });
 }
 
 function makeJumpRamp(x, z, side) {
-  const width = activeTrack.id === "skov" ? 9 : 8;
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(width, 1.1, 6.5), mat.ramp);
-  ramp.position.set(x, surfaceHeight(x, z) + 0.42, z);
+  const width = (activeTrack.id === "skov" ? 9 : 8) * WORLD_SIZE_SCALE;
+  const ramp = new THREE.Mesh(
+    new THREE.BoxGeometry(width, 1.1 * WORLD_SIZE_SCALE, 6.5 * WORLD_SIZE_SCALE),
+    mat.ramp,
+  );
+  ramp.position.set(x, surfaceHeight(x, z) + 0.42 * WORLD_SIZE_SCALE, z);
   ramp.rotation.x = 0.31;
   ramp.castShadow = true;
   ramp.receiveShadow = true;
   scene.add(ramp);
   ramps.push({ x, z, width, used: false });
 
-  const marker = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 5), mat.gold);
-  marker.position.set(x + side * (width * 0.58), surfaceHeight(x, z) + 1.6, z);
+  const marker = new THREE.Mesh(
+    new THREE.ConeGeometry(0.24 * WORLD_SIZE_SCALE, 0.72 * WORLD_SIZE_SCALE, 5),
+    mat.gold,
+  );
+  marker.position.set(
+    x + side * (width * 0.58),
+    surfaceHeight(x, z) + 1.6 * WORLD_SIZE_SCALE,
+    z,
+  );
   marker.castShadow = true;
   scene.add(marker);
 }
@@ -685,6 +746,7 @@ function makeCityBuilding(x, z, width, depth, height, side, variant) {
   building.add(storefront);
 
   building.position.set(x, surfaceHeight(x, z), z);
+  building.scale.setScalar(WORLD_SIZE_SCALE);
   building.rotation.y = -Math.atan2(courseCenter(z - 2) - courseCenter(z + 2), 4) * 0.45;
   scene.add(building);
 }
@@ -707,6 +769,7 @@ function makeStreetLamp(x, z, side) {
   head.position.set(-side * 0.92, 4.55, 0);
   lamp.add(head);
   lamp.position.set(x, surfaceHeight(x, z), z);
+  lamp.scale.setScalar(WORLD_SIZE_SCALE);
   lamp.rotation.y = -Math.atan2(courseCenter(z - 2) - courseCenter(z + 2), 4) * 0.45;
   scene.add(lamp);
 }
@@ -715,18 +778,20 @@ if (activeTrack.id === "skov") {
   for (
     let index = 0, z = -34;
     z > COURSE_END_Z + 30;
-    index += 1, z -= 44
+    index += 1, z -= 44 * WORLD_SIZE_SCALE
   ) {
     for (const side of [-1, 1]) {
       const width = 9 + (index % 3) * 1.5;
       const depth = 26 + (index % 3) * 3;
       const height = 9 + (index % 4) * 3.1;
-      const x = courseCenter(z) + side * (activeTrack.laneHalfWidth + 4 + width / 2);
+      const x = courseCenter(z) + side * (
+        activeTrack.laneHalfWidth + 4 * WORLD_SIZE_SCALE + width * WORLD_SIZE_SCALE / 2
+      );
       makeCityBuilding(x, z, width, depth, height, side, index + (side > 0 ? 1 : 0));
-      if (index % 2 === 0) {
-        const lampX = courseCenter(z + 15) + side * (activeTrack.laneHalfWidth + 2.4);
-        makeStreetLamp(lampX, z + 15, side);
-      }
+      const lampZ = z + 15 * WORLD_SIZE_SCALE;
+      const lampX = courseCenter(lampZ)
+        + side * (activeTrack.laneHalfWidth + 2.4 * WORLD_SIZE_SCALE);
+      makeStreetLamp(lampX, lampZ, side);
     }
   }
 } else {
@@ -737,7 +802,7 @@ if (activeTrack.id === "skov") {
   ) {
     const center = courseCenter(z);
     const offset = Math.sin(index * 1.7) * 1.3;
-    const treeLine = activeTrack.laneHalfWidth + 1.7;
+    const treeLine = activeTrack.laneHalfWidth + 1.7 * WORLD_SIZE_SCALE;
     makePine(center - treeLine + offset, z, 0.86 + (index % 3) * 0.12);
     makePine(center + treeLine - offset, z - 3.5, 0.9 + (index % 2) * 0.18);
   }
@@ -756,12 +821,13 @@ for (
 for (
   let index = 0, z = -30;
   z > COURSE_END_Z + 12;
-  index += 1, z -= Math.max(10, activeTrack.hazardSpacing * 0.62)
+  index += 1, z -= Math.max(10, activeTrack.hazardSpacing * 0.62) * WORLD_SIZE_SCALE
 ) {
   const side = index % 2 === 0 ? -1 : 1;
-  const x = courseCenter(z) + side * (6 + (index % 3) * 1.4);
+  const x = courseCenter(z) + side * (6 + (index % 3) * 1.4) * WORLD_SIZE_SCALE;
   const nearRamp = ramps.some((ramp) => (
-    Math.abs(ramp.z - z) < 6 && Math.abs(ramp.x - x) < ramp.width
+    Math.abs(ramp.z - z) < 6 * WORLD_SIZE_SCALE
+    && Math.abs(ramp.x - x) < ramp.width
   ));
   if (nearRamp) continue;
   if (index % 3 === 0) makeRock(x, z, 0.8 + (index % 2) * 0.18);
@@ -772,7 +838,8 @@ for (
 for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 14) {
   for (const side of [-1, 1]) {
     const x = courseCenter(z) + side * (
-      activeTrack.laneHalfWidth + 19 + Math.sin(index * 1.4) * 5
+      activeTrack.laneHalfWidth
+      + (19 + Math.sin(index * 1.4) * 5) * WORLD_SIZE_SCALE
     );
     makePine(x, z, 1.2 + (index % 3) * 0.2);
   }
@@ -781,9 +848,14 @@ for (let index = 0, z = -24; z > COURSE_END_Z - 12; index += 1, z -= 14) {
 renderPineInstances();
 
 const flags = [];
-for (let z = -28; z > COURSE_END_Z + 8; z -= activeTrack.flagSpacing) {
+for (
+  let z = -28;
+  z > COURSE_END_Z + 8;
+  z -= activeTrack.flagSpacing * WORLD_SIZE_SCALE
+) {
   for (const side of [-1, 1]) {
-    const x = courseCenter(z) + side * (activeTrack.laneHalfWidth + 2.5);
+    const x = courseCenter(z)
+      + side * (activeTrack.laneHalfWidth + 2.5 * WORLD_SIZE_SCALE);
     const flag = new THREE.Group();
     const pole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.07, 2.1, 7),
@@ -800,6 +872,7 @@ for (let z = -28; z > COURSE_END_Z + 8; z -= activeTrack.flagSpacing) {
     fabric.castShadow = true;
     flag.add(fabric);
     flag.position.set(x, surfaceHeight(x, z), z);
+    flag.scale.setScalar(WORLD_SIZE_SCALE);
     scene.add(flag);
     flags.push(flag);
   }
@@ -832,6 +905,7 @@ function addFinishGate() {
   beam.castShadow = true;
   gate.add(beam);
   gate.position.set(center, surfaceHeight(center, z), z);
+  gate.scale.setScalar(WORLD_SIZE_SCALE);
   scene.add(gate);
 }
 
@@ -852,7 +926,12 @@ for (let i = 0; i < 13; i += 1) {
     blob.position.set(puff * 1.3 - 2, Math.random() * 0.22, Math.random() * 0.4);
     cloud.add(blob);
   }
-  cloud.position.set((Math.random() - 0.5) * 130, 20 + Math.random() * 28, -20 - Math.random() * 180);
+  cloud.position.set(
+    (Math.random() - 0.5) * 130 * WORLD_SIZE_SCALE,
+    (20 + Math.random() * 28) * WORLD_SIZE_SCALE,
+    -20 - Math.random() * 180 * WORLD_SIZE_SCALE,
+  );
+  cloud.scale.setScalar(WORLD_SIZE_SCALE);
   cloud.userData.speed = 0.12 + Math.random() * 0.18;
   scene.add(cloud);
   clouds.push(cloud);
@@ -864,6 +943,8 @@ const state = {
   paused: false,
   won: false,
   jumpRequested: false,
+  popCharging: false,
+  popCharge: 0,
   airborne: false,
   airHeight: 0,
   verticalVelocity: 0,
@@ -906,6 +987,7 @@ const messageElement = document.querySelector("#message");
 const scoreElement = document.querySelector("#score");
 const modeElement = document.querySelector("#mode");
 const trickStatusElement = document.querySelector("#trick-status");
+const popStatusElement = document.querySelector("#pop-status");
 const progressElement = document.querySelector("#progress");
 const winScreen = document.querySelector("#win-screen");
 const menuScreen = document.querySelector("#menu-screen");
@@ -1092,8 +1174,11 @@ function buyUpgrade(definition) {
 
 function awardRoundCoins() {
   const trickBonus = Math.floor(state.trickPoints / 100);
-  const reward = Math.round(
-    (5 + trickBonus) * (1 + getUpgradeLevel("coinBonus") * 0.15),
+  const reward = Math.max(
+    1,
+    Math.floor(
+      (5 + trickBonus) * (1 + getUpgradeLevel("coinBonus") * 0.15) / 2,
+    ),
   );
   playerProgress.coins += reward;
   state.coinsEarned = reward;
@@ -1480,6 +1565,7 @@ function updateAuthPanel(user) {
     }
   } else {
     void stopTrackCountWatchers();
+    resetPopCharge();
     if (multiplayerChannel) void leaveOnlineGame();
     resetAiRacers(false);
     state.started = false;
@@ -2029,14 +2115,45 @@ function startBackgroundMusic() {
   if (musicTimer === 0) scheduleMusicPhrase();
 }
 
-function launchJump(power) {
+function resetPopCharge() {
+  state.popCharging = false;
+  state.popCharge = 0;
+  popStatusElement.hidden = true;
+}
+
+function beginPopCharge() {
+  if (!state.started || state.won || state.airborne || state.popCharging) return;
+  state.popCharging = true;
+  state.popCharge = 0;
+  state.jumpRequested = false;
+  popStatusElement.hidden = false;
+  popStatusElement.textContent = translate("hud.popCharge", { percent: 0 });
+}
+
+function releasePopCharge() {
+  if (!state.popCharging) return;
+  state.popCharging = false;
+  state.jumpRequested = true;
+}
+
+function cancelPopCharge() {
+  if (!state.popCharging) return;
+  resetPopCharge();
+}
+
+function launchJump(power, popCharge = 0, isPop = false) {
   state.airborne = true;
   state.airHeight = 0.06;
   state.verticalVelocity = power;
+  resetPopCharge();
   resetAirTrickProgress();
   trickStatusElement.classList.remove("hidden");
   trickStatusElement.textContent = translate("message.trickStatusAir");
-  setMessage("message.jump", {}, 1.4);
+  setMessage(
+    isPop ? "message.pop" : "message.jump",
+    { percent: Math.round(popCharge * 100) },
+    1.4,
+  );
 }
 
 function resetAiRacers(enabled) {
@@ -2132,6 +2249,7 @@ function restartGame({ aiRace = false, online = false } = {}) {
   state.aiRace = aiRace;
   state.onlineRace = online && Boolean(multiplayerChannel);
   state.jumpRequested = false;
+  resetPopCharge();
   state.airborne = false;
   state.airHeight = 0;
   state.verticalVelocity = 0;
@@ -2173,6 +2291,7 @@ function showMainMenu() {
   state.paused = shouldPause;
   state.started = false;
   state.jumpRequested = false;
+  resetPopCharge();
   state.won = false;
   keys.clear();
   winScreen.classList.add("hidden");
@@ -2206,7 +2325,7 @@ window.addEventListener("keydown", (event) => {
   if (event.target instanceof HTMLElement && event.target.matches("input, select, textarea, button")) return;
   if (event.code === "Space") {
     event.preventDefault();
-    if (state.started && !state.won && !event.repeat) state.jumpRequested = true;
+    if (!event.repeat) beginPopCharge();
     return;
   }
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
@@ -2214,8 +2333,18 @@ window.addEventListener("keydown", (event) => {
   }
   if (state.started && !state.won) keys.add(event.code);
 });
-window.addEventListener("keyup", (event) => keys.delete(event.code));
-window.addEventListener("blur", () => keys.clear());
+window.addEventListener("keyup", (event) => {
+  if (event.code === "Space") {
+    event.preventDefault();
+    releasePopCharge();
+  }
+  keys.delete(event.code);
+});
+window.addEventListener("blur", () => {
+  keys.clear();
+  resetPopCharge();
+  state.jumpRequested = false;
+});
 
 document.querySelectorAll("[data-key]").forEach((button) => {
   const code = button.dataset.key;
@@ -2223,14 +2352,23 @@ document.querySelectorAll("[data-key]").forEach((button) => {
     event.preventDefault();
     button.setPointerCapture(event.pointerId);
     if (code === "TouchJump") {
-      state.jumpRequested = true;
+      beginPopCharge();
       return;
     }
     keys.add(code);
   });
-  button.addEventListener("pointerup", () => keys.delete(code));
-  button.addEventListener("pointercancel", () => keys.delete(code));
-  button.addEventListener("lostpointercapture", () => keys.delete(code));
+  button.addEventListener("pointerup", () => {
+    if (code === "TouchJump") releasePopCharge();
+    else keys.delete(code);
+  });
+  button.addEventListener("pointercancel", () => {
+    if (code === "TouchJump") cancelPopCharge();
+    else keys.delete(code);
+  });
+  button.addEventListener("lostpointercapture", () => {
+    if (code === "TouchJump") cancelPopCharge();
+    else keys.delete(code);
+  });
 });
 document.querySelector("#restart").addEventListener("click", () => {
   if (state.onlineRace) {
@@ -2277,6 +2415,17 @@ function updateRiding(delta) {
     || keys.has("TouchDown");
   const push = keys.has(gameSettings.controls === "arrows" ? "ArrowUp" : "KeyW")
     || keys.has("TouchUp");
+  if (state.popCharging && !state.airborne) {
+    state.popCharge = Math.min(1, state.popCharge + delta / POP_CHARGE_SECONDS);
+    const percent = Math.floor(state.popCharge * 10) * 10;
+    const chargeText = translate("hud.popCharge", { percent });
+    popStatusElement.hidden = false;
+    if (popStatusElement.textContent !== chargeText) {
+      popStatusElement.textContent = chargeText;
+    }
+  } else if (!state.popCharging) {
+    popStatusElement.hidden = true;
+  }
   const previousZ = state.z;
 
   const grade = clamp(
@@ -2325,7 +2474,7 @@ function updateRiding(delta) {
   state.x += state.lateralVelocity * delta;
   const centeringAssist = activeTrack.steeringAssist * (steeringInput === 0 ? 1 : 0.18);
   state.x += (nextCenter - state.x) * Math.min(1, centeringAssist * delta);
-  const laneLimit = activeTrack.laneHalfWidth + 5;
+  const laneLimit = activeTrack.laneHalfWidth + 5 * WORLD_SIZE_SCALE;
   const minimumX = nextCenter - laneLimit;
   const maximumX = nextCenter + laneLimit;
   state.x = clamp(state.x, minimumX, maximumX);
@@ -2342,9 +2491,22 @@ function updateRiding(delta) {
     if (crossedRamp) {
       crossedRamp.used = true;
       const cityJumpBoost = activeTrack.id === "skov" ? 1.12 : 1;
-      launchJump(22.5 * cityJumpBoost * (1 + getUpgradeLevel("jump") * 0.07));
+      const popCharge = state.popCharge;
+      launchJump(
+        22.5
+          * cityJumpBoost
+          * (1 + getUpgradeLevel("jump") * 0.07)
+          * (1 + popCharge * 0.2),
+        popCharge,
+        popCharge > 0,
+      );
     } else if (state.jumpRequested) {
-      launchJump(15.5 * (1 + getUpgradeLevel("jump") * 0.07));
+      const popCharge = state.popCharge;
+      launchJump(
+        (15.5 + POP_JUMP_BONUS * popCharge) * (1 + getUpgradeLevel("jump") * 0.07),
+        popCharge,
+        true,
+      );
     }
   }
   state.jumpRequested = false;
@@ -2419,10 +2581,10 @@ function updateRiding(delta) {
   for (const obstacle of obstacles) {
     if (state.airHeight > obstacle.height) continue;
     const distance = Math.hypot(state.x - obstacle.x, state.z - obstacle.z);
-    if (distance < obstacle.radius + 0.55) {
+    if (distance < obstacle.radius + 0.55 * WORLD_SIZE_SCALE) {
       state.speed *= 0.82 + getUpgradeLevel("protection") * 0.025;
       state.x = clamp(
-        state.x + (state.x < obstacle.x ? -1 : 1) * 0.55,
+        state.x + (state.x < obstacle.x ? -1 : 1) * 0.55 * WORLD_SIZE_SCALE,
         nextCenter - laneLimit,
         nextCenter + laneLimit,
       );
@@ -2455,54 +2617,71 @@ function updateRiding(delta) {
 }
 
 function updateCamera(delta) {
-  const height = surfaceHeight(state.x, state.z) + state.airHeight * 0.4;
+  const scale = WORLD_SIZE_SCALE;
+  const height = surfaceHeight(state.x, state.z) + state.airHeight * 0.4 * scale;
   const forwardCurve = courseCenter(state.z - 5) - courseCenter(state.z);
   const backCurve = courseCenter(state.z + 12) - courseCenter(state.z);
   let targetFov = 62 + Math.min(state.speed * 0.2, 5);
 
   switch (gameSettings.cameraAngle) {
     case "close":
-      cameraTarget.set(state.x + forwardCurve * 0.25, height + 0.65, state.z - 2.2);
+      cameraTarget.set(
+        state.x + forwardCurve * 0.25,
+        height + 0.65 * scale,
+        state.z - 2.2 * scale,
+      );
       cameraPosition.set(
-        state.x + backCurve * 0.25 + 1.6,
-        height + 4.4 + state.airHeight * 0.2,
-        state.z + 7.8,
+        state.x + backCurve * 0.25 + 1.6 * scale,
+        height + 4.4 * scale + state.airHeight * 0.2 * scale,
+        state.z + 7.8 * scale,
       );
       targetFov = 58 + Math.min(state.speed * 0.18, 5);
       break;
     case "high":
-      cameraTarget.set(state.x + forwardCurve * 0.4, height + 0.2, state.z - 8);
+      cameraTarget.set(
+        state.x + forwardCurve * 0.4,
+        height + 0.2 * scale,
+        state.z - 8 * scale,
+      );
       cameraPosition.set(
-        state.x + backCurve * 0.55 + 4,
-        height + 15 + state.airHeight * 0.25,
-        state.z + 23,
+        state.x + backCurve * 0.55 + 4 * scale,
+        height + 15 * scale + state.airHeight * 0.25 * scale,
+        state.z + 23 * scale,
       );
       targetFov = 66 + Math.min(state.speed * 0.12, 3);
       break;
     case "front":
-      cameraTarget.set(state.x + forwardCurve * 0.15, height + 1.1, state.z + 2.4);
+      cameraTarget.set(
+        state.x + forwardCurve * 0.15,
+        height + 1.1 * scale,
+        state.z + 2.4 * scale,
+      );
       cameraPosition.set(
-        state.x - forwardCurve * 0.25 - 1.8,
-        height + 4.6 + state.airHeight * 0.2,
-        state.z - 9,
+        state.x - forwardCurve * 0.25 - 1.8 * scale,
+        height + 4.6 * scale + state.airHeight * 0.2 * scale,
+        state.z - 9 * scale,
       );
       targetFov = 60 + Math.min(state.speed * 0.15, 4);
       break;
     case "side":
-      cameraTarget.set(state.x, height + 0.8, state.z - 1.2);
+      cameraTarget.set(state.x, height + 0.8 * scale, state.z - 1.2 * scale);
       cameraPosition.set(
-        state.x + 10 + backCurve * 0.25,
-        height + 4.5 + state.airHeight * 0.2,
-        state.z + 3.5,
+        state.x + 10 * scale + backCurve * 0.25,
+        height + 4.5 * scale + state.airHeight * 0.2 * scale,
+        state.z + 3.5 * scale,
       );
       targetFov = 56 + Math.min(state.speed * 0.12, 4);
       break;
     default:
-      cameraTarget.set(state.x + forwardCurve * 0.35, height + 0.9, state.z - 4.2);
+      cameraTarget.set(
+        state.x + forwardCurve * 0.35,
+        height + 0.9 * scale,
+        state.z - 4.2 * scale,
+      );
       cameraPosition.set(
-        state.x + backCurve * 0.55 + 3.2,
-        height + 7.2 + state.airHeight * 0.25,
-        state.z + 13,
+        state.x + backCurve * 0.55 + 3.2 * scale,
+        height + 7.2 * scale + state.airHeight * 0.25 * scale,
+        state.z + 13 * scale,
       );
   }
 
@@ -2513,8 +2692,9 @@ function updateCamera(delta) {
 }
 
 function updateSunPosition() {
+  const scale = WORLD_SIZE_SCALE;
   const groundY = surfaceHeight(state.x, state.z);
-  sun.position.set(state.x - 30, groundY + 45, state.z + 36);
+  sun.position.set(state.x - 30 * scale, groundY + 45 * scale, state.z + 36 * scale);
   sun.target.position.set(state.x, groundY, state.z);
 }
 
