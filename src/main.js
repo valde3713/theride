@@ -469,7 +469,6 @@ for (const x of [-0.39, 0.39]) {
 const handle = new THREE.Mesh(new THREE.BoxGeometry(0.77, 0.08, 0.09), mat.wood);
 handle.position.set(0, 0.55, 0.63);
 sled.add(handle);
-sled.scale.setScalar(WORLD_SIZE_SCALE);
 sled.position.set(courseCenter(-10), surfaceHeight(courseCenter(-10), -10) + 0.03, -10);
 scene.add(sled);
 
@@ -537,7 +536,6 @@ function makeRacerSled(sledColor, coatColor) {
     if (object.material === mat.runner) object.material = runnerMaterial;
     if (object.material === mat.coat) object.material = coatMaterial;
   });
-  racer.scale.setScalar(WORLD_SIZE_SCALE);
   return racer;
 }
 
@@ -2474,7 +2472,7 @@ function updateRiding(delta) {
   state.x += state.lateralVelocity * delta;
   const centeringAssist = activeTrack.steeringAssist * (steeringInput === 0 ? 1 : 0.18);
   state.x += (nextCenter - state.x) * Math.min(1, centeringAssist * delta);
-  const laneLimit = activeTrack.laneHalfWidth + 5 * WORLD_SIZE_SCALE;
+  const laneLimit = activeTrack.laneHalfWidth;
   const minimumX = nextCenter - laneLimit;
   const maximumX = nextCenter + laneLimit;
   state.x = clamp(state.x, minimumX, maximumX);
@@ -2581,10 +2579,10 @@ function updateRiding(delta) {
   for (const obstacle of obstacles) {
     if (state.airHeight > obstacle.height) continue;
     const distance = Math.hypot(state.x - obstacle.x, state.z - obstacle.z);
-    if (distance < obstacle.radius + 0.55 * WORLD_SIZE_SCALE) {
+    if (distance < obstacle.radius + 0.55) {
       state.speed *= 0.82 + getUpgradeLevel("protection") * 0.025;
       state.x = clamp(
-        state.x + (state.x < obstacle.x ? -1 : 1) * 0.55 * WORLD_SIZE_SCALE,
+        state.x + (state.x < obstacle.x ? -1 : 1) * 0.55,
         nextCenter - laneLimit,
         nextCenter + laneLimit,
       );
