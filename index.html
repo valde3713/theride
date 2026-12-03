@@ -6,10 +6,10 @@
     <meta name="theme-color" content="#b7dff5" />
     <link rel="icon" type="image/png" href="/theride/logo.png" />
     <title data-i18n="page.title">The Ride — et lille vintereventyr</title>
-    <script type="module" crossorigin src="/theride/assets/index-Cz8Gqj3J.js"></script>
+    <script type="module" crossorigin src="/theride/assets/index-Dnh7jewb.js"></script>
     <link rel="modulepreload" crossorigin href="/theride/assets/three-Dr0WO83W.js">
     <link rel="modulepreload" crossorigin href="/theride/assets/supabase-DGlJwokM.js">
-    <link rel="stylesheet" crossorigin href="/theride/assets/index-DXuRfHUR.css">
+    <link rel="stylesheet" crossorigin href="/theride/assets/index-D1zl_82g.css">
   </head>
   <body>
     <main id="game">
@@ -40,12 +40,9 @@
       </div>
 
       <div id="touch-controls" aria-label="Styring" data-i18n-aria="touch.steering">
-        <div class="d-pad">
-          <button type="button" data-key="TouchUp" aria-label="Fart" data-i18n-aria="touch.speed">▲</button>
-          <button type="button" data-key="TouchLeft" aria-label="Venstre" data-i18n-aria="touch.left">◀</button>
-          <button type="button" data-key="TouchDown" aria-label="Brems" data-i18n-aria="touch.brake">▼</button>
-          <button type="button" data-key="TouchRight" aria-label="Højre" data-i18n-aria="touch.right">▶</button>
-        </div>
+        <button id="steering-joystick" class="joystick" type="button" aria-label="Joystick" data-i18n-aria="touch.joystick">
+          <span class="joystick-knob" aria-hidden="true"></span>
+        </button>
         <div class="trick-pad" aria-label="Hop og tricks" data-i18n-aria="touch.tricks">
           <button type="button" data-key="TouchJump" data-i18n="touch.pop">POP</button>
           <button type="button" data-key="TouchFlip" data-i18n="touch.flip">FLIP</button>
