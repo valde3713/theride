@@ -13,6 +13,9 @@ const supabase = supabaseUrl && supabasePublishableKey
 const SETTINGS_STORAGE_KEY = "the-ride-settings";
 const PLAYER_SAVE_KEY = "the-ride-player-save-v2";
 const WORLD_SIZE_SCALE = 3;
+const TREE_SIZE_MULTIPLIER = 2;
+const RAMP_SIZE_MULTIPLIER = 1.25;
+const JUMP_POWER_MULTIPLIER = 1.12;
 const POP_CHARGE_SECONDS = 1.4;
 const POP_JUMP_BONUS = 8.5;
 const DEFAULT_UPGRADES = {
@@ -55,7 +58,6 @@ const QUALITY_PRESETS = {
   high: { pixelRatio: 2, shadows: true, shadowMapSize: 2048 },
   ultra: { pixelRatio: 2.5, shadows: true, shadowMapSize: 4096 },
 };
-const CAMERA_ANGLES = ["chase", "close", "high", "front", "side"];
 const TRICK_ROTATION_PER_SECOND = 8.5;
 const FULL_ROTATION = Math.PI * 2;
 
@@ -68,7 +70,6 @@ function loadGameSettings() {
     touchControlSize: "medium",
     aiDifficulty: "medium",
     language: "da",
-    cameraAngle: "chase",
   };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null");
@@ -87,7 +88,6 @@ function loadGameSettings() {
         ? saved.aiDifficulty
         : defaults.aiDifficulty,
       language: saved.language === "en" ? "en" : defaults.language,
-      cameraAngle: CAMERA_ANGLES.includes(saved.cameraAngle) ? saved.cameraAngle : defaults.cameraAngle,
     };
   } catch {
     return defaults;
@@ -891,8 +891,8 @@ function makePine(x, z, size = 1) {
   obstacles.push({
     x,
     z,
-    radius: 0.72 * size * WORLD_SIZE_SCALE,
-    height: 3.2 * size * WORLD_SIZE_SCALE,
+    radius: 0.72 * size * WORLD_SIZE_SCALE * TREE_SIZE_MULTIPLIER,
+    height: 3.2 * size * WORLD_SIZE_SCALE * TREE_SIZE_MULTIPLIER,
   });
 }
 
@@ -910,7 +910,7 @@ function renderPineInstances() {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     pineInstances.forEach((pine, index) => {
-      const size = pine.size * WORLD_SIZE_SCALE;
+      const size = pine.size * WORLD_SIZE_SCALE * TREE_SIZE_MULTIPLIER;
       instance.position.set(
         pine.x,
         surfaceHeight(pine.x, pine.z) + part.y * size,
@@ -976,20 +976,20 @@ function makeLog(x, z) {
 }
 
 function makeJumpRamp(x, z, side) {
+  const rampScale = WORLD_SIZE_SCALE * activeTrack.rampScale * RAMP_SIZE_MULTIPLIER;
   const width = (activeTrack.id === "skov" ? 9 : 8)
-    * WORLD_SIZE_SCALE
-    * activeTrack.rampScale;
+    * rampScale;
   const ramp = new THREE.Mesh(
     new THREE.BoxGeometry(
       width,
-      1.1 * WORLD_SIZE_SCALE * activeTrack.rampScale,
-      6.5 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+      1.1 * rampScale,
+      6.5 * rampScale,
     ),
     mat.ramp,
   );
   ramp.position.set(
     x,
-    surfaceHeight(x, z) + 0.42 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+    surfaceHeight(x, z) + 0.42 * rampScale,
     z,
   );
   ramp.rotation.x = 0.31;
@@ -1000,15 +1000,15 @@ function makeJumpRamp(x, z, side) {
 
   const marker = new THREE.Mesh(
     new THREE.ConeGeometry(
-      0.24 * WORLD_SIZE_SCALE * activeTrack.rampScale,
-      0.72 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+      0.24 * rampScale,
+      0.72 * rampScale,
       5,
     ),
     mat.gold,
   );
   marker.position.set(
     x + side * (width * 0.58),
-    surfaceHeight(x, z) + 1.6 * WORLD_SIZE_SCALE * activeTrack.rampScale,
+    surfaceHeight(x, z) + 1.6 * rampScale,
     z,
   );
   marker.castShadow = true;
@@ -1119,7 +1119,7 @@ if (activeTrack.id === "skov") {
   ) {
     const center = courseCenter(z);
     const offset = Math.sin(index * 1.7) * 1.3;
-    const treeLine = activeTrack.laneHalfWidth + 1.7 * WORLD_SIZE_SCALE;
+    const treeLine = activeTrack.laneHalfWidth + 2.6 * WORLD_SIZE_SCALE;
     makePine(center - treeLine + offset, z, 0.86 + (index % 3) * 0.12);
     makePine(center + treeLine - offset, z - 3.5, 0.9 + (index % 2) * 0.18);
   }
@@ -1337,7 +1337,6 @@ const volumeValue = document.querySelector("#volume-value");
 const musicSlider = document.querySelector("#music-slider");
 const musicValue = document.querySelector("#music-value");
 const graphicsQuality = document.querySelector("#graphics-quality");
-const cameraAngleSelect = document.querySelector("#camera-angle");
 const controlLayout = document.querySelector("#control-layout");
 const touchControlSizeSelect = document.querySelector("#touch-control-size");
 const aiDifficultySelect = document.querySelector("#ai-difficulty");
@@ -2131,7 +2130,6 @@ volumeValue.value = `${gameSettings.volume}%`;
 musicSlider.value = String(gameSettings.musicVolume);
 musicValue.value = `${gameSettings.musicVolume}%`;
 graphicsQuality.value = gameSettings.graphics;
-cameraAngleSelect.value = gameSettings.cameraAngle;
 controlLayout.value = gameSettings.controls;
 touchControlSizeSelect.value = gameSettings.touchControlSize;
 document.body.dataset.touchControlSize = gameSettings.touchControlSize;
@@ -2167,14 +2165,6 @@ musicSlider.addEventListener("input", () => {
 graphicsQuality.addEventListener("change", () => {
   gameSettings.graphics = graphicsQuality.value;
   applyGraphicsSettings();
-  saveGameSettings();
-});
-
-cameraAngleSelect.addEventListener("change", () => {
-  gameSettings.cameraAngle = CAMERA_ANGLES.includes(cameraAngleSelect.value)
-    ? cameraAngleSelect.value
-    : "chase";
-  cameraAngleSelect.value = gameSettings.cameraAngle;
   saveGameSettings();
 });
 
@@ -2485,7 +2475,7 @@ function cancelPopCharge() {
 function launchJump(power, popCharge = 0, isPop = false) {
   state.airborne = true;
   state.airHeight = 0.06;
-  state.verticalVelocity = power;
+  state.verticalVelocity = power * JUMP_POWER_MULTIPLIER;
   resetPopCharge();
   resetAirTrickProgress();
   trickStatusElement.classList.remove("hidden");
@@ -3077,74 +3067,21 @@ function updateRiding(delta) {
 }
 
 function updateCamera(delta) {
-  const scale = WORLD_SIZE_SCALE;
-  const height = surfaceHeight(state.x, state.z) + state.airHeight * 0.4 * scale;
+  const groundHeight = surfaceHeight(state.x, state.z);
+  const riderHeight = groundHeight + 0.95 + state.airHeight;
   const forwardCurve = courseCenter(state.z - 5) - courseCenter(state.z);
   const backCurve = courseCenter(state.z + 12) - courseCenter(state.z);
-  let targetFov = 62 + Math.min(state.speed * 0.2, 5);
-
-  switch (gameSettings.cameraAngle) {
-    case "close":
-      cameraTarget.set(
-        state.x + forwardCurve * 0.25,
-        height + 0.65 * scale,
-        state.z - 2.2 * scale,
-      );
-      cameraPosition.set(
-        state.x + backCurve * 0.25 + 1.6 * scale,
-        height + 4.4 * scale + state.airHeight * 0.2 * scale,
-        state.z + 7.8 * scale,
-      );
-      targetFov = 58 + Math.min(state.speed * 0.18, 5);
-      break;
-    case "high":
-      cameraTarget.set(
-        state.x + forwardCurve * 0.4,
-        height + 0.2 * scale,
-        state.z - 8 * scale,
-      );
-      cameraPosition.set(
-        state.x + backCurve * 0.55 + 4 * scale,
-        height + 15 * scale + state.airHeight * 0.25 * scale,
-        state.z + 23 * scale,
-      );
-      targetFov = 66 + Math.min(state.speed * 0.12, 3);
-      break;
-    case "front":
-      cameraTarget.set(
-        state.x + forwardCurve * 0.15,
-        height + 1.1 * scale,
-        state.z + 2.4 * scale,
-      );
-      cameraPosition.set(
-        state.x - forwardCurve * 0.25 - 1.8 * scale,
-        height + 4.6 * scale + state.airHeight * 0.2 * scale,
-        state.z - 9 * scale,
-      );
-      targetFov = 60 + Math.min(state.speed * 0.15, 4);
-      break;
-    case "side":
-      cameraTarget.set(state.x, height + 0.8 * scale, state.z - 1.2 * scale);
-      cameraPosition.set(
-        state.x + 10 * scale + backCurve * 0.25,
-        height + 4.5 * scale + state.airHeight * 0.2 * scale,
-        state.z + 3.5 * scale,
-      );
-      targetFov = 56 + Math.min(state.speed * 0.12, 4);
-      break;
-    default:
-      cameraTarget.set(
-        state.x + forwardCurve * 0.35,
-        height + 0.9 * scale,
-        state.z - 4.2 * scale,
-      );
-      cameraPosition.set(
-        state.x + backCurve * 0.55 + 3.2 * scale,
-        height + 7.2 * scale + state.airHeight * 0.25 * scale,
-        state.z + 13 * scale,
-      );
-  }
-
+  cameraTarget.set(
+    state.x + forwardCurve * 0.18,
+    riderHeight,
+    state.z - 1.5,
+  );
+  cameraPosition.set(
+    state.x + backCurve * 0.16 + 0.8,
+    groundHeight + 2.6,
+    state.z + 4.2,
+  );
+  const targetFov = 58 + Math.min(state.speed * 0.18, 5);
   camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 2.4, delta);
   camera.updateProjectionMatrix();
   camera.position.copy(cameraPosition);
