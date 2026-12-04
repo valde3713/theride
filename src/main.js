@@ -69,7 +69,6 @@ function loadGameSettings() {
     controls: "wasd",
     touchControlSize: "medium",
     aiDifficulty: "medium",
-    language: "da",
   };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? "null");
@@ -87,7 +86,6 @@ function loadGameSettings() {
       aiDifficulty: Object.hasOwn(AI_DIFFICULTY_MULTIPLIERS, saved.aiDifficulty)
         ? saved.aiDifficulty
         : defaults.aiDifficulty,
-      language: saved.language === "en" ? "en" : defaults.language,
     };
   } catch {
     return defaults;
@@ -105,7 +103,7 @@ let musicGain = null;
 let musicTimer = 0;
 
 function translate(key, values = {}) {
-  const phrase = translations[gameSettings.language]?.[key] ?? translations.da[key] ?? key;
+  const phrase = translations.en[key] ?? key;
   return phrase.replace(/\{(\w+)\}/g, (_match, name) => String(values[name] ?? ""));
 }
 
@@ -127,9 +125,6 @@ function saveGameSettings() {
 const TRACKS = [
   {
     id: "bakke",
-    name: "Bakkedalen",
-    level: "BEGYNDER",
-    details: "En meget lang tur med bløde sving og flere forhindringer.",
     length: 2400,
     turns: 1.7,
     curve: 16,
@@ -150,9 +145,6 @@ const TRACKS = [
   },
   {
     id: "skov",
-    name: "Byslalomet",
-    level: "ØVET",
-    details: "En ekstra lang slalom gennem en snedækket by.",
     length: 3360,
     turns: 2.5,
     curve: 24,
@@ -173,9 +165,6 @@ const TRACKS = [
   },
   {
     id: "fjeld",
-    name: "Fjeldfaldet",
-    level: "EKSPERT",
-    details: "En ekstremt lang og hurtig rute med skarpe sving og tættere forhindringer.",
     length: 4440,
     turns: 3.5,
     curve: 30,
@@ -382,7 +371,7 @@ function createSnowTexture() {
   canvas.width = 256;
   canvas.height = 256;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Kunne ikke oprette sneens tekstur.");
+  if (!context) throw new Error("Could not create the snow texture.");
   const image = context.createImageData(canvas.width, canvas.height);
   for (let index = 0; index < image.data.length; index += 4) {
     const grain = 226 + Math.floor(Math.random() * 30);
@@ -731,7 +720,7 @@ const sprayTextureCanvas = document.createElement("canvas");
 sprayTextureCanvas.width = 32;
 sprayTextureCanvas.height = 32;
 const sprayContext = sprayTextureCanvas.getContext("2d");
-if (!sprayContext) throw new Error("Kunne ikke oprette snepartiklernes tekstur.");
+if (!sprayContext) throw new Error("Could not create the snow particle texture.");
 const sprayGradient = sprayContext.createRadialGradient(16, 16, 1, 16, 16, 16);
 sprayGradient.addColorStop(0, "rgba(255,255,255,0.9)");
 sprayGradient.addColorStop(1, "rgba(255,255,255,0)");
@@ -1340,8 +1329,6 @@ const graphicsQuality = document.querySelector("#graphics-quality");
 const controlLayout = document.querySelector("#control-layout");
 const touchControlSizeSelect = document.querySelector("#touch-control-size");
 const aiDifficultySelect = document.querySelector("#ai-difficulty");
-const languageSelect = document.querySelector("#language-select");
-const authLanguageSelect = document.querySelector("#auth-language-select");
 const accountLabel = document.querySelector("#account-label");
 const accountEmail = document.querySelector("#account-email");
 const onlineActions = document.querySelector("#online-actions");
@@ -1851,7 +1838,8 @@ async function startOnlineRace() {
   restartGame({ online: true });
 }
 
-document.querySelector("#selected-track-name").textContent = activeTrack.name;
+document.querySelector("#selected-track-name").textContent =
+  translate(`track.${activeTrack.id}.name`);
 document.querySelectorAll(".track-card").forEach((card) => {
   const selected = card.dataset.track === activeTrack.id;
   card.classList.toggle("selected", selected);
@@ -2011,10 +1999,8 @@ function getTrickStatusText() {
 }
 
 function applyLanguage() {
-  document.documentElement.lang = gameSettings.language;
+  document.documentElement.lang = "en";
   document.title = translate("page.title");
-  languageSelect.value = gameSettings.language;
-  authLanguageSelect.value = gameSettings.language;
   document.querySelectorAll("[data-i18n]").forEach((element) => {
     element.textContent = translate(element.dataset.i18n);
   });
@@ -2134,8 +2120,6 @@ controlLayout.value = gameSettings.controls;
 touchControlSizeSelect.value = gameSettings.touchControlSize;
 document.body.dataset.touchControlSize = gameSettings.touchControlSize;
 aiDifficultySelect.value = gameSettings.aiDifficulty;
-languageSelect.value = gameSettings.language;
-authLanguageSelect.value = gameSettings.language;
 updateControlLabels();
 applyLanguage();
 
@@ -2190,15 +2174,6 @@ aiDifficultySelect.addEventListener("change", () => {
   aiDifficultySelect.value = gameSettings.aiDifficulty;
   saveGameSettings();
 });
-
-function changeLanguage(event) {
-  gameSettings.language = event.currentTarget.value === "en" ? "en" : "da";
-  saveGameSettings();
-  applyLanguage();
-}
-
-languageSelect.addEventListener("change", changeLanguage);
-authLanguageSelect.addEventListener("change", changeLanguage);
 
 window.addEventListener("pointerdown", startBackgroundMusic, { once: true });
 window.addEventListener("keydown", startBackgroundMusic, { once: true });
@@ -2365,7 +2340,7 @@ function startAudio() {
     masterGain.connect(audioContext.destination);
   }
   if (audioContext.state === "suspended") {
-    audioContext.resume().catch((error) => console.warn("Kunne ikke starte spillyd:", error));
+    audioContext.resume().catch((error) => console.warn("Could not start game audio:", error));
   }
 }
 
